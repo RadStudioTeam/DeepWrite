@@ -1,0 +1,18 @@
+# golangci-lint v2 configuration (run from apps/api).
+# The CI gate starts with the high-signal, zero-false-positive core and can grow
+# linters deliberately as the codebase matures. `go test -race` and `go vet` run
+# separately in CI; `gofmt` is checked here and by the formatting step.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - govet
+
+formatters:
+  enable:
+    - gofmt

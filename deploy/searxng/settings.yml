@@ -1,0 +1,22 @@
+# Minimal SearxNG settings for DeepWrite's optional self-hosted search.
+# Usage: docker compose --profile search up -d
+#        then set SEARCH_PROVIDER=searxng (SEARXNG_URL defaults to the service).
+# Change secret_key below before exposing this instance beyond localhost.
+# JSON output MUST be enabled for DeepWrite's SearchProvider.
+use_default_settings: true
+
+server:
+  secret_key: "deepwrite-local-searxng-change-me"
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  default_lang: "zh-CN"
+  formats:
+    - html
+    - json
+
+ui:
+  static_use_hash: true

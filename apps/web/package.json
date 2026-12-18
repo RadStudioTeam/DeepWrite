@@ -1,0 +1,42 @@
+{
+  "name": "deepwrite-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DeepWrite — AI 写作、文献与知识库研究工作台（Web 客户端）",
+  "scripts": {
+    "dev": "nuxt dev --host 0.0.0.0 --port 3000",
+    "build": "nuxt build",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
+    "@fontsource-variable/noto-serif-sc": "^5.3.2",
+    "@lexical/code": "^0.54.0",
+    "@lexical/history": "^0.54.0",
+    "@lexical/list": "^0.54.0",
+    "@lexical/markdown": "^0.54.0",
+    "@lexical/plain-text": "^0.54.0",
+    "@lexical/rich-text": "^0.54.0",
+    "@lexical/selection": "^0.54.0",
+    "@lexical/utils": "^0.54.0",
+    "lexical": "^0.54.0",
+    "lucide-vue-next": "^1.0.0",
+    "nuxt": "4.7.1",
+    "vue": "^3.5.0",
+    "vue-router": "^5.5.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

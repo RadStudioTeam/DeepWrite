@@ -1,0 +1,17 @@
+.tools/
+.cache/
+node_modules/
+dist/
+.output/
+.nuxt/
+.data/
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+*.test
+.DS_Store
+
+.npm-cache/
+apps/web/dist

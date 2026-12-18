@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API tests, smoke & build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: deepwrite
+          POSTGRES_PASSWORD: deepwrite
+          POSTGRES_DB: deepwrite
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deepwrite -d deepwrite"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - name: Check formatting
+        working-directory: apps/api
+        run: |
+          test -z "$(gofmt -l .)" || (gofmt -l . && echo 'run gofmt -w apps/api' && exit 1)
+      - name: Vet
+        working-directory: apps/api
+        run: go vet ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+          working-directory: apps/api
+      - name: Tests (memory + Postgres/pgvector integration)
+        working-directory: apps/api
+        env:
+          TEST_DATABASE_URL: postgres://deepwrite:deepwrite@localhost:5432/deepwrite?sslmode=disable
+        run: go test -race -count=1 ./...
+      - name: Build binaries
+        working-directory: apps/api
+        run: |
+          go build -trimpath -o /tmp/deepwrite-api ./cmd/api
+          go build -trimpath -o /tmp/deepwrite-migrate ./cmd/migrate
+      - name: Smoke test the API end-to-end (HTTP + SSE + RAG)
+        working-directory: apps/api
+        env:
+          APP_ENV: development
+          HTTP_ADDR: 127.0.0.1:8080
+          STORE_MODE: postgres
+          DATABASE_URL: postgres://deepwrite:deepwrite@localhost:5432/deepwrite?sslmode=disable
+          CACHE_DRIVER: memory
+          STORAGE_DRIVER: local
+          STORAGE_LOCAL_DIR: /tmp/deepwrite-storage
+          MAIL_DRIVER: log
+          OTP_DEV_MODE: "true"
+          ALLOW_DEMO_MODE: "true"
+          JWT_SECRET: ci-only-jwt-secret-deepwrite-0123456789abcdef
+          LLM_PROVIDER: mock
+          EMBED_PROVIDER: hash
+          SEARCH_PROVIDER: mock
+          APP_PUBLIC_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          /tmp/deepwrite-api > /tmp/deepwrite-api.log 2>&1 &
+          API_PID=$!
+          trap 'kill $API_PID 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" != "1" ]; then
+            echo "API failed to become ready"; tail -80 /tmp/deepwrite-api.log; exit 1
+          fi
+          API_URL=http://127.0.0.1:8080 bash ../../scripts/smoke.sh || {
+            echo "--- API log ---"; tail -120 /tmp/deepwrite-api.log; exit 1;
+          }
+
+  web:
+    name: Web typecheck, tests & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install
+        working-directory: apps/web
+        run: npm ci
+      - name: Typecheck
+        working-directory: apps/web
+        run: npm run typecheck
+      - name: Unit tests
+        working-directory: apps/web
+        run: npm run test --if-present
+      - name: Build static SPA
+        working-directory: apps/web
+        run: npm run generate
+      - name: Check SPA entry exists
+        run: test -f apps/web/.output/public/index.html
+
+  docker:
+    name: Docker compose stack + smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose
+        run: docker compose config -q
+      - name: Build and start the full stack
+        run: docker compose up -d --build
+      - name: Wait for edge + API and smoke the full stack
+        run: |
+          set -euo pipefail
+          ready=0
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:3000/readyz >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "stack did not become ready"; docker compose ps; docker compose logs --tail=200; exit 1
+          fi
+          API_URL=http://localhost:3000 bash scripts/smoke.sh || {
+            docker compose logs --tail=200; exit 1;
+          }
+      - name: Compose logs on failure
+        if: failure()
+        run: docker compose logs --tail=300
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

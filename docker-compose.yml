@@ -1,0 +1,177 @@
+# DeepWrite local/demo stack: PostgreSQL + pgvector, Redis, MinIO, Mailpit,
+# Go API and the Nuxt SPA behind nginx. One-command start:
+#
+#   docker compose up --build -d      →  http://localhost:3000
+#   docker compose logs -f api
+#
+# OTP codes are returned in the login response while OTP_DEV_MODE=true (default
+# here) and are also delivered to Mailpit at http://localhost:8025.
+# For a real deployment set APP_ENV=production, OTP_DEV_MODE=false, a strong
+# JWT_SECRET, a real mail driver and real provider keys in `.env`; read
+# docs/DEPLOYMENT.md first. Optional self-hosted search: --profile search.
+name: deepwrite
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: deepwrite
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-deepwrite}
+      POSTGRES_DB: deepwrite
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U deepwrite -d deepwrite"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 200
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  searxng:
+    image: searxng/searxng:latest
+    profiles: ["search"]
+    restart: unless-stopped
+    environment:
+      SEARXNG_BASE_URL: http://localhost:8888/
+    volumes:
+      - ./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    ports:
+      - "127.0.0.1:8888:8080"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3000}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Shanghai}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      ALLOW_DEMO_MODE: ${ALLOW_DEMO_MODE:-true}
+      HTTP_ADDR: ":8080"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      METRICS_ENABLED: "true"
+      JWT_SECRET: ${JWT_SECRET:-deepwrite-compose-demo-jwt-secret-change-me-0123456789}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-720h}
+      OTP_TTL: ${OTP_TTL:-10m}
+      OTP_DEV_MODE: ${OTP_DEV_MODE:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      STORE_MODE: postgres
+      DATABASE_URL: postgres://deepwrite:${POSTGRES_PASSWORD:-deepwrite}@postgres:5432/deepwrite?sslmode=disable
+      CACHE_DRIVER: redis
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-deepwrite}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_USE_SSL: "false"
+      MAIL_DRIVER: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_TLS: none
+      MAIL_FROM: ${MAIL_FROM:-no-reply@deepwrite.local}
+      MAIL_FROM_NAME: DeepWrite
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-60s}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      LLM_INPUT_PRICE_PER_MTOK: ${LLM_INPUT_PRICE_PER_MTOK:-0}
+      LLM_OUTPUT_PRICE_PER_MTOK: ${LLM_OUTPUT_PRICE_PER_MTOK:-0}
+      EMBED_PROVIDER: ${EMBED_PROVIDER:-hash}
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-}
+      EMBED_MODEL: ${EMBED_MODEL:-}
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      EMBED_DIMENSIONS: ${EMBED_DIMENSIONS:-0}
+      EMBED_INPUT_PRICE_PER_MTOK: ${EMBED_INPUT_PRICE_PER_MTOK:-0}
+      SEARCH_PROVIDER: ${SEARCH_PROVIDER:-mock}
+      SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
+      SERPER_API_KEY: ${SERPER_API_KEY:-}
+      SEARCH_TIMEOUT: ${SEARCH_TIMEOUT:-15s}
+      SEARCH_MAX_RESULTS: ${SEARCH_MAX_RESULTS:-5}
+      QUOTA_MONTHLY_TOKENS: ${QUOTA_MONTHLY_TOKENS:-100000}
+      QUOTA_MAX_DOCUMENTS: ${QUOTA_MAX_DOCUMENTS:-100}
+      QUOTA_MAX_KNOWLEDGE_BASES: ${QUOTA_MAX_KNOWLEDGE_BASES:-5}
+      QUOTA_MAX_SOURCES_PER_KB: ${QUOTA_MAX_SOURCES_PER_KB:-50}
+      QUOTA_MAX_UPLOAD_BYTES: ${QUOTA_MAX_UPLOAD_BYTES:-20971520}
+      QUOTA_MAX_CONCURRENT_RUNS: ${QUOTA_MAX_CONCURRENT_RUNS:-2}
+      QUOTA_AI_RATE_PER_MINUTE: ${QUOTA_AI_RATE_PER_MINUTE:-20}
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 25s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+
+volumes:
+  pgdata:
+  minio_data:

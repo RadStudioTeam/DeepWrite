@@ -1,0 +1,21 @@
+# Keep Docker build contexts small and deterministic. Build context is the repo root.
+.git
+.gitignore
+.github
+.tools
+.cache
+.npm-cache
+.env
+.env.*
+!.env.example
+**/node_modules
+**/.nuxt
+**/.output
+**/.data
+**/dist
+**/coverage
+**/*.log
+docs/screenshots
+scripts/qa
+*.md
+!README.md
