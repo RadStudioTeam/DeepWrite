@@ -38,7 +38,10 @@ services:
       retries: 12
 
   minio:
-    image: minio/minio:latest
+    # MinIO's official images are no longer anonymously pullable (2026).
+    # pgsty/minio is the community-maintained build of the pgsty/silo fork with
+    # the same API and CLI surface; pin the release tag for reproducible boots.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     environment:

@@ -41,7 +41,7 @@ Services:
 | `api` | built from `apps/api/Dockerfile` | Go API + migrations at startup | internal only |
 | `postgres` | `pgvector/pgvector:pg17` | source of truth + vectors | internal only |
 | `redis` | `redis:7-alpine` | OTP/rate limits/caches/concurrency slots | internal only |
-| `minio` | `minio/minio` | uploaded source files | internal only |
+| `minio` | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` | uploaded source files (community build; official MinIO images are no longer anonymously pullable) | internal only |
 | `mailpit` | `axllent/mailpit` | captures OTP mail in local dev | UI on `127.0.0.1:8025` |
 | `searxng` | `searxng/searxng` | optional self-hosted search (`--profile search`) | UI on `127.0.0.1:8888` |
 
@@ -54,7 +54,7 @@ Notes:
 - Optional web search: `docker compose --profile search up -d searxng`, then set `SEARCH_PROVIDER=searxng` in `.env` (compose defaults `SEARXNG_URL=http://searxng:8080`) and restart the API. SearxNG's JSON API is enabled by `deploy/searxng/settings.yml`; change the `secret_key` in that file for anything beyond local use. Alternatively set `SEARCH_PROVIDER=serper` + `SERPER_API_KEY`.
 - To test a production-like configuration locally, set in `.env`: `APP_ENV=production`, `OTP_DEV_MODE=false`, `MAIL_DRIVER=smtp` (compose already sets SMTP to Mailpit), `COOKIE_SECURE=false` (HTTP localhost), `APP_PUBLIC_URL=http://localhost:3000`, a fresh 32+ char `JWT_SECRET`, and real provider keys; set `ALLOW_DEMO_MODE=false`. Then the login code must be read from Mailpit. Note that `MAIL_DRIVER` is pinned to `smtp` and `SMTP_HOST=mailpit` by the compose file; override those in compose or use a production compose overlay for real mail.
 - `TRUSTED_PROXIES` in compose trusts private Docker networks so client IPs come from nginx. If you expose the API directly, restrict `TRUSTED_PROXIES` and do not publish the API port.
-- The demo compose uses floating minor/`latest` tags for convenience (Postgres/Redis majors are pinned). For production, pin every image by digest, especially nginx/MinIO/Mailpit/SearxNG, and re-run the stack smoke test when upgrading.
+- The demo compose uses floating minor/`latest` tags for convenience where noted (Postgres/Redis majors are pinned; the MinIO community build is pinned to a release tag because official MinIO images are no longer anonymously pullable). For production, pin every image by digest — especially nginx/Mailpit/SearxNG and your own S3/MinIO service — and re-run the stack smoke test when upgrading.
 
 ## 3. Production deployment
 
