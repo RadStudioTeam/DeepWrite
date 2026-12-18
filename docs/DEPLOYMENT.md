@@ -223,4 +223,4 @@ The environment used to build this MVP lacks Docker/root, so verification used:
 - `scripts/qa-screenshot.mjs` — Playwright Chromium screenshot helper (configures fonts/libs/temp dirs automatically). See `scripts/qa/README.md`.
 - `scripts/qa/check-env.mjs` — verifies DB, Chromium, fonts, env.
 
-These are development/QA helpers, not required for deployment. The Docker images/compose could not be executed in that sandbox (no Docker daemon); they are validated by CI's Docker job and by static review. Run `docker compose up --build -d` before relying on them.
+These are development/QA helpers, not required for deployment. The Docker images/compose could not be executed inside that sandbox (no Docker daemon); they are validated by the GitHub Actions `docker` job, which builds and boots the full stack (Postgres/pgvector, Redis, the community MinIO build, Mailpit, API and web/nginx) and runs the HTTP smoke test through the edge. Run `docker compose up --build -d` locally to reproduce.

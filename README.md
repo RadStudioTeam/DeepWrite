@@ -193,7 +193,7 @@ AGENTS.md                  工程规范（人类与 coding agent 必读）
 | 浏览器单元测试（Vitest） | **19/19 通过**（格式化、编辑器请求构造/校验/字数、上传/URL/表单校验、标题/引用渲染辅助） |
 | 前端构建 | `npm run typecheck` 0 errors；`npm run generate` 生成 10 条路由静态输出（含 198 个本地字体分片，约 12 MB） |
 | 视觉验收 | 16 张干净截图（1440×1000 与 390×844）由真实实例捕获，见上；页面无横向溢出 |
-| 部署产物 | 本构建环境没有 Docker daemon，**`docker compose up` / nginx 镜像未在本地执行**；Compose、Dockerfile、nginx、CI 经静态审查并纳入 CI（服务容器 + 迁移 + API 冒烟 + 全栈 compose 冒烟 + 镜像构建）。首次在有 Docker 的机器上运行时，请以 CI 的 docker job 或本地 `make docker-up` 为准 |
+| 部署产物 | 本构建沙箱没有 Docker daemon，未在本地拉起；已由 GitHub Actions CI 实际验证：API 竞态测试 + 冒烟、Web 类型检查/单测/构建、Docker 镜像构建，以及 **Docker Compose 全栈 + nginx 入口的端到端冒烟** 全部通过（见 [Actions](https://github.com/RadStudioTeam/DeepWrite/actions)）。本地可运行 `make docker-up` 复现 |
 | 真实上游 | 未配置真实 LLM 密钥做在线调用（适配器用 httptest/假 SSE 测试）；真实 URL 抓取（Example Domain）与失败重试已在浏览器里走通；SearxNG/Serper、Redis、S3/MinIO 与 SMTP 的真实服务连接只能在 Compose/生产环境验证，本环境分别用内存/本地实现与模拟服务覆盖了业务语义 |
 
 ```bash
@@ -215,7 +215,7 @@ API_URL=http://127.0.0.1:8080 bash scripts/smoke.sh
 node scripts/e2e.mjs --steps login,shell,knowledge,research,editor,settings,logout --strict
 ```
 
-> 备注：本沙箱没有系统 C 编译器；QA 用自带的 Zig `cc`（`.tools/cc-env.sh`）解锁了 `-race`。普通开发机只需安装 gcc/clang 即可。本地冒烟需要 API 处于开发模式并返回 `dev_code`（见 [docs/API.md](docs/API.md)）。
+> 备注：GitHub 上的 CI 同样包含 `go test -race`、golangci-lint、前端测试/构建与 Docker Compose 全栈冒烟，当前 `main` 已全绿。本沙箱没有系统 C 编译器；QA 用自带的 Zig `cc`（`.tools/cc-env.sh`）解锁了 `-race`。普通开发机只需安装 gcc/clang 即可。本地冒烟需要 API 处于开发模式并返回 `dev_code`（见 [docs/API.md](docs/API.md)）。
 
 ## 路线图
 
