@@ -155,6 +155,8 @@ Model IDs and pricing change; check the vendor's current docs and set the per-mi
 
 **Search**: `SEARCH_PROVIDER=searxng` requires JSON output enabled and `SEARXNG_URL`. `serper` uses `SERPER_API_KEY`. URL fetching (for KB URL sources) always goes through the built-in SSRF-safe fetcher regardless of search vendor; it blocks private/internal addresses at dial time and limits redirects/size/timeout. Do not replace it with a naive fetch.
 
+**Literature metadata (文献库抓取)**: the reference library queries the fixed Crossref and Semantic Scholar public APIs from the API process (outbound HTTPS required). `LITERATURE_TIMEOUT` defaults to `12s`; optional `CROSSREF_MAILTO` enrols in Crossref's polite pool and `SEMANTIC_SCHOLAR_API_KEY` raises Semantic Scholar rate limits. No configuration is required for local development; if outbound access is restricted, the fetch/search endpoints return `502 literature_unavailable` while manual entry and BibTeX/CSL-JSON import remain usable.
+
 **Torch/self-hosted LLMs**: any OpenAI-compatible server (vLLM, Ollama with `/v1`, LiteLLM) works by pointing `LLM_BASE_URL` at it. Embeddings from Ollama/TEI need an OpenAI-compatible `/embeddings` endpoint or an adapter (Phase 2).
 
 ### 3.4 Database

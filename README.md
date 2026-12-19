@@ -35,7 +35,7 @@ DeepWrite 把研究工作里最常被割裂的四件事收进一个工作台：*
 
 ### 写作
 - **LaTeX 编辑器**封装在独立组件层：CodeMirror 6 源码编辑（语法高亮、行号、章节/列表/引用/公式工具栏、撤销/重做、快捷键，以及 `\` 触发的命令/片段补全、`\begin{` 触发的环境补全与 `\cite{` 触发的文献键补全，公式环境内自动优先数学命令），右侧 KaTeX 实时预览标题、列表、公式、表格、引用与自动生成的参考文献表（GB/T 7714 / APA / IEEE）；正文以 LaTeX 源码（`content_tex`）保存，旧 Markdown 文档打开时自动转换为可编辑的 LaTeX 视图。
-- **文献库与引用**：按空间管理参考文献（手动新建/编辑/删除、搜索），支持 BibTeX 与 CSL-JSON 导入（同键更新、逐条错误报告）和导出；文档页「引用」面板可切换样式并一键插入 `\cite{键名}`；AI 写作会注入文献库键名，要求只引用真实条目。
+- **文献库与引用**：按空间管理参考文献（手动新建/编辑/删除、搜索），支持**在线抓取**（DOI 解析，或关键词同时检索 Crossref / Semantic Scholar，勾选多条一键导入并按 DOI / 题名+年份去重）、BibTeX 与 CSL-JSON 导入导出；文档页「引用」面板可切换样式并一键插入 `\cite{键名}`；AI 写作会注入文献库键名，要求只引用真实条目。
 - **AI 写作动作**：续写、改写、润色、生成提纲、自定义指令；可结合选中的知识库与联网检索结果。流式输出可随时停止；草稿可插入光标、替换选区、重新生成或放弃，输出为可直接插入的 LaTeX 片段。
 - **有据可依**：生成时注入编号来源，草稿下方展示引用来源（标题、摘要、链接），可把 `[n]` 引用标记插入正文；演示模式有清晰标识。
 - **写作过程可回溯**：自动保存、版本历史、恢复旧版本、LaTeX/TXT 导出（旧 Markdown 文档保留 .md 导出）；每次 AI 调用记录 run/trace、token、成本与延迟。
@@ -224,7 +224,7 @@ node scripts/e2e.mjs --steps login,shell,knowledge,research,editor,settings,logo
 | --- | --- | --- |
 | Phase 0 工程底座 | Monorepo、AGENTS.md、配置加载与强校验、Auth（OTP + JWT + 刷新轮换）、邮件驱动、Provider 接口、CI/Docker/文档 | ✅ 已完成 |
 | Phase 1 MVP 闭环 | 编辑器 + AI 改写/续写/润色/提纲、知识库导入→分块→嵌入→检索→引用、研究对话、成本/用量、缓存、联网搜索（Search API + 安全 URL Fetch）、团队空间与配额 | ✅ 已完成（详见下方未包含项） |
-| Phase 2 工作流/Agent | 节点编排（检索/生成/改写/总结/引用/导出）、工具注册与权限、运行可追溯、上下文/RAG 缓存增强、CSL 参考文献管理与 APA/IEEE/GB/T 导出、DOCX/PDF 导出 | 🚧 进行中：文献库、BibTeX/CSL-JSON 导入导出、GB/T 7714 / APA / IEEE 引用与 HTML/PDF/TeX 参考文献表已落地；工作流/Agent 与 DOCX 导出待后续（原语已就绪：runs/trace、providers tools/json_schema 字段、RouteRegistrar、队列端口） |
+| Phase 2 工作流/Agent | 节点编排（检索/生成/改写/总结/引用/导出）、工具注册与权限、运行可追溯、上下文/RAG 缓存增强、CSL 参考文献管理与 APA/IEEE/GB/T 导出、DOCX/PDF 导出 | 🚧 进行中：文献库、在线抓取（Crossref / Semantic Scholar / DOI）、BibTeX/CSL-JSON 导入导出、GB/T 7714 / APA / IEEE 引用与 HTML/PDF/TeX 参考文献表已落地；工作流/Agent 与 DOCX 导出待后续（原语已就绪：runs/trace、providers tools/json_schema 字段、RouteRegistrar、队列端口） |
 | Phase 3 商业化 | 付费套餐、订单/发票、SSO、企业审计/合规导出、插件市场、BYOK 密钥托管 | 🗺️ 已设计未实现 |
 
 ### MVP 明确未包含（不伪装成已完成）

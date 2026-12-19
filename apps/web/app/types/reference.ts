@@ -59,6 +59,24 @@ export interface ReferenceImportResult {
   errors: ReferenceImportIssue[]
 }
 
+export type LiteratureProvider = 'all' | 'crossref' | 'semanticscholar'
+
+/** External metadata returned by GET /references/fetch or /references/lookup. */
+export interface FetchedReference extends ReferenceInput {
+  abstract?: string
+  source: string
+  external_id?: string
+  in_library?: boolean
+}
+
+export interface LiteratureSearchResponse {
+  items: FetchedReference[]
+  total: number
+  provider: string
+  query: string
+  warnings?: string[]
+}
+
 export const REFERENCE_TYPES: Array<{ value: ReferenceType; label: string; badge: string }> = [
   { value: 'article', label: '期刊论文', badge: 'J' },
   { value: 'book', label: '专著', badge: 'M' },

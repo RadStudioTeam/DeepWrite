@@ -41,13 +41,14 @@ type Module struct {
 	cache  cache.Cache
 	logger *slog.Logger
 
-	llm      providers.LLM
-	embed    providers.Embedder
-	search   providers.Search
-	storage  storage.Storage
-	queue    *queue.Queue
-	rag      *rag.Service
-	demoMode bool
+	llm        providers.LLM
+	embed      providers.Embedder
+	search     providers.Search
+	literature providers.Literature
+	storage    storage.Storage
+	queue      *queue.Queue
+	rag        *rag.Service
+	demoMode   bool
 
 	docLocks    keyedMutex
 	ingestLocks keyedMutex
@@ -78,15 +79,16 @@ func NewModule(opts Options) (*Module, error) {
 		return nil, err
 	}
 	m := &Module{
-		cfg:      opts.Config,
-		store:    opts.Store,
-		cache:    opts.Cache,
-		logger:   logger,
-		llm:      provs.llm,
-		embed:    provs.embed,
-		search:   provs.search,
-		storage:  st,
-		demoMode: provs.demoMode,
+		cfg:        opts.Config,
+		store:      opts.Store,
+		cache:      opts.Cache,
+		logger:     logger,
+		llm:        provs.llm,
+		embed:      provs.embed,
+		search:     provs.search,
+		literature: provs.literature,
+		storage:    st,
+		demoMode:   provs.demoMode,
 	}
 	m.rag = rag.New(rag.Options{
 		Store:    opts.Store,

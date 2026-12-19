@@ -8,6 +8,7 @@ import (
 	"deepwrite/api/internal/config"
 	"deepwrite/api/internal/providers"
 	"deepwrite/api/internal/providers/embed"
+	"deepwrite/api/internal/providers/literature"
 	"deepwrite/api/internal/providers/llm"
 	"deepwrite/api/internal/providers/resilience"
 	"deepwrite/api/internal/providers/search"
@@ -15,9 +16,10 @@ import (
 
 // providerSet bundles the capability adapters selected by configuration.
 type providerSet struct {
-	llm    providers.LLM
-	embed  providers.Embedder
-	search providers.Search
+	llm        providers.LLM
+	embed      providers.Embedder
+	search     providers.Search
+	literature providers.Literature
 	// demoMode is true when the active LLM is the built-in deterministic mock.
 	demoMode bool
 }
@@ -98,10 +100,18 @@ func buildProviders(cfg *config.Config, logger *slog.Logger, observer func(provi
 		return providerSet{}, fmt.Errorf("aiapi: unsupported search provider %q", cfg.Search.Provider)
 	}
 
+	// --- Literature metadata (Crossref + Semantic Scholar) ---
+	literatureProv := literature.New(literature.Options{
+		Timeout:               cfg.Literature.Timeout,
+		Mailto:                cfg.Literature.Mailto,
+		SemanticScholarAPIKey: cfg.Literature.SemanticScholarAPIKey,
+	})
+
 	return providerSet{
-		llm:      llmProv,
-		embed:    embedProv,
-		search:   searchProv,
-		demoMode: cfg.LLM.Provider == "mock",
+		llm:        llmProv,
+		embed:      embedProv,
+		search:     searchProv,
+		literature: literatureProv,
+		demoMode:   cfg.LLM.Provider == "mock",
 	}, nil
 }

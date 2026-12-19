@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Download,
+  Globe,
   Library,
   Pencil,
   Plus,
@@ -21,6 +22,7 @@ import {
 import { apiUrl, toApiError } from '~/utils/http'
 import ReferenceFormModal from '~/components/references/ReferenceFormModal.vue'
 import ReferenceImportModal from '~/components/references/ReferenceImportModal.vue'
+import ReferenceFetchModal from '~/components/references/ReferenceFetchModal.vue'
 import ErrorState from '~/components/ui/ErrorState.vue'
 
 useHead({ title: '文献库' })
@@ -42,6 +44,7 @@ const reloading = ref(false)
 const formOpen = ref(false)
 const editing = ref<Reference | null>(null)
 const importOpen = ref(false)
+const fetchOpen = ref(false)
 const confirmDeleteId = ref('')
 const deletingId = ref('')
 const exporting = ref<'bibtex' | 'csljson' | ''>('')
@@ -203,6 +206,7 @@ watch(
     if (spaceId == null || String(spaceId) === String(previous ?? '')) return
     formOpen.value = false
     importOpen.value = false
+    fetchOpen.value = false
     confirmDeleteId.value = ''
     void loadReferences(true, true)
   },
@@ -225,15 +229,19 @@ onBeforeUnmount(() => {
         <p class="eyebrow">Reference Library</p>
         <h1 class="ref-header__title serif">文献库</h1>
         <p class="ref-header__desc">
-          集中管理论文、专著与报告。正文中用 <code>\cite{键名}</code> 引用，实时预览、PDF/HTML 与 LaTeX 导出会按所选样式自动生成参考文献表。
+          集中管理论文、专著与报告：支持通过 DOI 或关键词从 Crossref / Semantic Scholar 在线抓取元数据，也支持 BibTeX / CSL-JSON 导入。正文中用 <code>\cite{键名}</code> 引用，实时预览、PDF/HTML 与 LaTeX 导出会按所选样式自动生成参考文献表。
         </p>
       </div>
       <div class="ref-header__actions">
+        <button type="button" class="btn btn-primary" @click="fetchOpen = true">
+          <Globe :size="15" :stroke-width="1.9" aria-hidden="true" />
+          抓取文献
+        </button>
         <button type="button" class="btn btn-outline" @click="importOpen = true">
           <Upload :size="15" :stroke-width="1.9" aria-hidden="true" />
           导入
         </button>
-        <button type="button" class="btn btn-primary" @click="openCreate">
+        <button type="button" class="btn btn-outline" @click="openCreate">
           <Plus :size="16" :stroke-width="2" aria-hidden="true" />
           新建文献
         </button>
@@ -337,16 +345,20 @@ onBeforeUnmount(() => {
         <p class="eyebrow no-rule">Your First Reference</p>
         <h2 class="ref-empty__title serif">建立你的文献库</h2>
         <p class="ref-empty__text">
-          手动添加一条文献，或直接导入已有的 BibTeX / CSL-JSON。之后在文档中输入 <code>\cite{</code> 即可从文献库补全引用，并自动生成 GB/T 7714、APA 或 IEEE 格式的参考文献表。
+          输入 DOI 或关键词从 Crossref / Semantic Scholar 在线抓取文献元数据，也可以手动添加或导入已有的 BibTeX / CSL-JSON。之后在文档中输入 <code>\cite{</code> 即可从文献库补全引用，并自动生成 GB/T 7714、APA 或 IEEE 格式的参考文献表。
         </p>
         <div class="ref-empty__actions">
-          <button type="button" class="btn btn-primary" @click="openCreate">
-            <Plus :size="15" :stroke-width="2" aria-hidden="true" />
-            新建文献
+          <button type="button" class="btn btn-primary" @click="fetchOpen = true">
+            <Globe :size="15" :stroke-width="1.9" aria-hidden="true" />
+            抓取文献
           </button>
           <button type="button" class="btn btn-outline" @click="importOpen = true">
             <Upload :size="15" :stroke-width="1.9" aria-hidden="true" />
             导入 BibTeX / CSL-JSON
+          </button>
+          <button type="button" class="btn btn-outline" @click="openCreate">
+            <Plus :size="15" :stroke-width="2" aria-hidden="true" />
+            新建文献
           </button>
         </div>
       </template>
@@ -429,6 +441,7 @@ onBeforeUnmount(() => {
       @saved="onSaved"
     />
     <ReferenceImportModal v-model:open="importOpen" @imported="onImported" />
+    <ReferenceFetchModal v-model:open="fetchOpen" @imported="onImported" />
   </div>
 </template>
 

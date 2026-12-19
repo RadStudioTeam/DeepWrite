@@ -149,7 +149,7 @@ This records the choices made while turning the initial product/engineering brie
 
 **Why**: References are the missing link between "AI writing" and an academic authoring tool, and they pair naturally with the LaTeX editor already shipped. Keeping formatting in the frontend avoids a server round-trip on every keystroke and lets preview/export share one pure module; keeping the server API as metadata + BibTeX/CSL-JSON keeps storage neutral. Deferring full CSL processing keeps the first slice shippable and testable.
 
-**Consequence**: Unsupported CSL styles or complex disambiguation aren't covered; `\cite` labels are pragmatic (numeric `[n]` for GB/T/IEEE, author-year for APA). Adding a full CSL engine later can replace the client formatter without changing the stored reference shape or API contract.
+**Consequence**: Unsupported CSL styles or complex disambiguation aren't covered; `\cite` labels are pragmatic (numeric `[n]` for GB/T/IEEE, author-year for APA). Adding a full CSL engine later can replace the client formatter without changing the stored reference shape or API contract. **Follow-up**: online *capture* is part of the reference manager, not just manual entry/import — `providers.Literature` adapts Crossref and Semantic Scholar behind fixed-host, bounded-timeout HTTP clients, exposed as `/references/fetch`, `/references/lookup` and `/references/fetch/import` (with per-space DOI/title+year dedupe and key collision suffixes).
 
 ## R. Editor: LaTeX source with live preview (supersedes G)
 

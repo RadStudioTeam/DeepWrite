@@ -100,6 +100,63 @@ type Search interface {
 	Fetch(ctx context.Context, url string) (*FetchedPage, error)
 }
 
+// LiteratureAuthor is a bibliographic name returned by scholarly metadata
+// services. The JSON shape matches domain.ReferenceAuthor.
+type LiteratureAuthor struct {
+	Family  string `json:"family"`
+	Given   string `json:"given,omitempty"`
+	Literal string `json:"literal,omitempty"`
+}
+
+// LiteraturePaper is normalized bibliographic metadata returned by a scholarly
+// metadata provider (Crossref, Semantic Scholar). Field names match the
+// reference API so search results can be posted back for import.
+type LiteraturePaper struct {
+	Key            string             `json:"key"`
+	Type           string             `json:"type"`
+	Title          string             `json:"title"`
+	Authors        []LiteratureAuthor `json:"authors"`
+	Editors        []LiteratureAuthor `json:"editors"`
+	Year           string             `json:"year"`
+	ContainerTitle string             `json:"container_title"`
+	Publisher      string             `json:"publisher"`
+	PublisherPlace string             `json:"publisher_place"`
+	Institution    string             `json:"institution"`
+	Volume         string             `json:"volume"`
+	Issue          string             `json:"issue"`
+	Pages          string             `json:"pages"`
+	Edition        string             `json:"edition"`
+	DOI            string             `json:"doi"`
+	URL            string             `json:"url"`
+	ISBN           string             `json:"isbn"`
+	Note           string             `json:"note"`
+	Abstract       string             `json:"abstract,omitempty"`
+	Source         string             `json:"source"`
+	ExternalID     string             `json:"external_id,omitempty"`
+	InLibrary      bool               `json:"in_library,omitempty"`
+}
+
+// LiteratureSearchResult is the normalized outcome of an external literature
+// search (possibly aggregated from several providers).
+type LiteratureSearchResult struct {
+	Items    []LiteraturePaper `json:"items"`
+	Total    int               `json:"total"`
+	Provider string            `json:"provider"`
+	Warnings []string          `json:"warnings,omitempty"`
+}
+
+// Literature is the scholarly metadata port used by the reference library's
+// online fetch/search features. Implementations fetch from fixed vendor hosts
+// (never user-supplied URLs) and honor ctx cancellation.
+type Literature interface {
+	// Search queries external scholarly metadata. provider is one of "all",
+	// "crossref" or "semanticscholar".
+	Search(ctx context.Context, query, provider string, limit, offset int) (*LiteratureSearchResult, error)
+	// LookupDOI resolves a normalized DOI; providers.ErrNotFound is returned
+	// when no metadata exists.
+	LookupDOI(ctx context.Context, doi string) (*LiteraturePaper, error)
+}
+
 // Error is a normalized upstream failure. ErrUnavailable is the sentinel for
 // wrapping and errors.Is checks.
 type Error struct {
@@ -130,3 +187,7 @@ func (e *Error) Unwrap() error { return e.Err }
 // ErrUnavailable marks errors a caller can surface as a temporary upstream
 // problem. Use errors.Is(err, providers.ErrUnavailable).
 var ErrUnavailable = errors.New("provider unavailable")
+
+// ErrNotFound marks an upstream lookup that found no record (for example an
+// unknown DOI). Use errors.Is(err, providers.ErrNotFound).
+var ErrNotFound = errors.New("provider: not found")

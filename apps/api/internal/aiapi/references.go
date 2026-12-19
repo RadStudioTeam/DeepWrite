@@ -35,6 +35,9 @@ func (m *Module) registerReferenceRoutes(auth *gin.RouterGroup) {
 	// Static routes must be registered before /:id so they are not shadowed.
 	g.GET("/export", m.exportReferences)
 	g.POST("/import", m.importReferences)
+	g.GET("/lookup", m.lookupReferenceDOI)
+	g.GET("/fetch", m.fetchReferences)
+	g.POST("/fetch/import", m.importFetchedReferences)
 	g.GET("/:id", m.getReference)
 	g.PATCH("/:id", m.updateReference)
 	g.DELETE("/:id", m.deleteReference)

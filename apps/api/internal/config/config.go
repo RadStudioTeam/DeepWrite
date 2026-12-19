@@ -31,6 +31,7 @@ type Config struct {
 	LLM           LLMConfig
 	Embed         EmbedConfig
 	Search        SearchConfig
+	Literature    LiteratureConfig
 	Mail          MailConfig
 	Quota         QuotaConfig
 	Observability ObservabilityConfig
@@ -110,6 +111,16 @@ type SearchConfig struct {
 	SerperAPIKey string
 	Timeout      time.Duration
 	MaxResults   int
+}
+
+// LiteratureConfig configures the external scholarly metadata adapters
+// (Crossref and Semantic Scholar). Both keys are optional; Crossref asks for a
+// contact mailto in the polite pool, Semantic Scholar raises rate limits with
+// an API key.
+type LiteratureConfig struct {
+	Mailto                string
+	SemanticScholarAPIKey string
+	Timeout               time.Duration
 }
 
 type MailConfig struct {
@@ -455,6 +466,11 @@ func fromValues(v map[string]string, dir string) (*Config, error) {
 			Timeout:      l.duration("SEARCH_TIMEOUT", 15*time.Second),
 			MaxResults:   l.integer("SEARCH_MAX_RESULTS", 5),
 		},
+		Literature: LiteratureConfig{
+			Mailto:                l.str("CROSSREF_MAILTO", ""),
+			SemanticScholarAPIKey: l.str("SEMANTIC_SCHOLAR_API_KEY", ""),
+			Timeout:               l.duration("LITERATURE_TIMEOUT", 12*time.Second),
+		},
 		Mail: MailConfig{
 			Driver:       strings.ToLower(l.str("MAIL_DRIVER", "log")),
 			SMTPHost:     l.str("SMTP_HOST", ""),
@@ -642,7 +658,7 @@ func fromValues(v map[string]string, dir string) (*Config, error) {
 	if cfg.Auth.AccessTTL <= 0 || cfg.Auth.RefreshTTL <= 0 || cfg.Auth.OTPTTL <= 0 {
 		l.errs = append(l.errs, "token/OTP TTLs must be positive")
 	}
-	if cfg.LLM.Timeout <= 0 || cfg.Embed.Timeout <= 0 || cfg.Search.Timeout <= 0 {
+	if cfg.LLM.Timeout <= 0 || cfg.Embed.Timeout <= 0 || cfg.Search.Timeout <= 0 || cfg.Literature.Timeout <= 0 {
 		l.errs = append(l.errs, "provider timeouts must be positive")
 	}
 	if cfg.Quota.MonthlyTokens <= 0 {

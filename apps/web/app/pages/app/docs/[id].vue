@@ -1083,7 +1083,7 @@ onBeforeUnmount(() => {
                 <p v-if="referencesError" class="ed-cite-empty">{{ referencesError }}</p>
                 <p v-else-if="references.length === 0" class="ed-cite-empty">
                   文献库还是空的。
-                  <NuxtLink to="/app/references" @click="closeCitations()">去添加或导入文献</NuxtLink>
+                  <NuxtLink to="/app/references" @click="closeCitations()">去抓取或导入文献</NuxtLink>
                 </p>
                 <p v-else-if="filteredReferences.length === 0" class="ed-cite-empty">没有匹配的文献</p>
                 <ul v-else class="ed-cite-list">
