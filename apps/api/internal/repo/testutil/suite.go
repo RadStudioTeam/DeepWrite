@@ -31,6 +31,7 @@ func Suite(t *testing.T, newStore func(t *testing.T) repo.Store) {
 		{"SpacesAndMembers", testSpacesAndMembers},
 		{"Sessions", testSessions},
 		{"Documents", testDocuments},
+		{"References", testReferences},
 		{"KnowledgeBases", testKnowledgeBases},
 		{"SearchChunks", testSearchChunks},
 		{"Conversations", testConversations},

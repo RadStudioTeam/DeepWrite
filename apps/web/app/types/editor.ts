@@ -1,7 +1,7 @@
 /**
- * DeepWrite editor feature types — the Lexical wrapper's public handle, the
- * `/ai/compose` SSE contract and editor-only payloads. Shared document/version/
- * citation shapes live in `~/types/api` (the single source of truth).
+ * DeepWrite editor feature types — the LaTeX editor wrapper's public handle,
+ * the `/ai/compose` SSE contract and editor-only payloads. Shared document/
+ * version/citation shapes live in `~/types/api` (the single source of truth).
  */
 import type { Citation, Id } from '~/types/api'
 
@@ -10,21 +10,21 @@ import type { Citation, Id } from '~/types/api'
 /** Body accepted by `PATCH /documents/:id`; omitted fields stay unchanged. */
 export interface DocumentPatch {
   title?: string
+  /** Canonical LaTeX source written by the editor. */
+  content_tex?: string
+  /** Legacy Markdown body (version restore / older clients). */
   content_md?: string
-  content_json?: unknown
   version_label?: string
 }
 
-export type ExportFormat = 'md' | 'txt'
+export type ExportFormat = 'tex' | 'md' | 'txt' | 'html' | 'pdf'
 
 /* ------------------------------ Editor wrapper ------------------------------ */
 
 export interface EditorSnapshot {
-  /** Canonical Markdown produced from the current Lexical state. */
-  markdown: string
-  /** Lexical serialized state (`SerializedEditorState`), sent as `content_json`. */
-  json: unknown
-  /** Plain text of the document, used for AI context and word counting. */
+  /** Canonical LaTeX source of the document. */
+  latex: string
+  /** Readable plain text (LaTeX markup stripped), used for word counting. */
   plainText: string
 }
 
@@ -51,14 +51,19 @@ export interface EditorToolbarState {
   bold: boolean
   italic: boolean
   code: boolean
+  math: boolean
   block: EditorBlockKind
   list: EditorListKind
+  preview: boolean
 }
+
+/** Cursor context derived from the LaTeX source around the caret. */
+export type EditorLatexContext = Omit<EditorToolbarState, 'preview'>
 
 export type EditorToolbarCommand =
   | 'undo'
   | 'redo'
-  | 'paragraph'
+  | 'format'
   | 'h1'
   | 'h2'
   | 'h3'
@@ -67,12 +72,15 @@ export type EditorToolbarCommand =
   | 'bold'
   | 'italic'
   | 'code'
+  | 'math-inline'
+  | 'math-block'
   | 'bullet'
   | 'ordered'
+  | 'toggle-preview'
 
 /**
  * The only editor surface the page and copilot are allowed to touch.
- * Lexical-specific code lives behind this handle in `components/editor`.
+ * CodeMirror/LaTeX-specific code lives behind this handle in `components/editor`.
  */
 export interface DocumentEditorHandle {
   getSnapshot(): EditorSnapshot
@@ -83,7 +91,7 @@ export interface DocumentEditorHandle {
   insertAfterSelection(text: string): void
   insertCitation(index: number): void
   /** Replace the editor content (initial load, version restore, conflict reload). */
-  setContent(content: { contentJson?: unknown; contentMd?: string }): void
+  setContent(content: { contentTex?: string; contentMd?: string }): void
 }
 
 /* ------------------------------ AI compose ------------------------------ */

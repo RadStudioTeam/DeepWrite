@@ -4,6 +4,7 @@ import {
   BookOpen,
   FileText,
   LayoutDashboard,
+  Library,
   MessageSquare,
   Settings,
 } from 'lucide-vue-next'
@@ -40,6 +41,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: FileText,
         hint: '写作、版本与 AI 润色',
         match: (path) => path === '/app/docs' || path.startsWith('/app/docs/'),
+      },
+      {
+        label: '文献',
+        to: '/app/references',
+        icon: Library,
+        hint: '参考文献库、引用样式与导入导出',
+        match: (path) => path === '/app/references' || path.startsWith('/app/references/'),
       },
       {
         label: '知识库',
@@ -84,6 +92,8 @@ const SECTION_TITLES: Array<{ prefix: string; title: string; caption: string }> 
   { prefix: '/app/usage', title: '用量与计费', caption: '配额、运行与成本' },
   { prefix: '/app/research', title: '研究助手', caption: '与知识库对话' },
   { prefix: '/app/knowledge', title: '知识库', caption: '让文献成为可检索的知识' },
+  { prefix: '/app/references', title: '文献库', caption: '参考文献与引用样式' },
+  { prefix: '/app/latex', title: 'LaTeX 语法与教程', caption: '指令、示例与速查' },
   { prefix: '/app/docs', title: '文档', caption: '写作与版本' },
   { prefix: '/app', title: '工作台', caption: '今天的研究与写作' },
 ]

@@ -38,7 +38,7 @@ func testDatabaseURL(t *testing.T) string {
 // intentionally excluded and never truncated).
 var appTables = []string{
 	"audit_logs", "billing_usage", "runs", "messages", "conversations",
-	"embeddings", "chunks", "kb_sources", "knowledge_bases",
+	"reference_items", "embeddings", "chunks", "kb_sources", "knowledge_bases",
 	"document_versions", "documents", "sessions", "memberships", "spaces", "users",
 }
 

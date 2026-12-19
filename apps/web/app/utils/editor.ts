@@ -1,6 +1,6 @@
 /**
  * Pure helpers for the docs list, editor autosave and AI copilot.
- * No Lexical imports here — editor internals live behind `DocumentEditor.vue`.
+ * No CodeMirror imports here — editor internals live behind `DocumentEditor.vue`.
  */
 import { toApiError } from '~/utils/http'
 import type {
@@ -21,7 +21,8 @@ export const DEFAULT_DOC_TITLE = '未命名文档'
 /**
  * Counts Han characters (one each) plus runs of Latin letters/digits (one word
  * each), mirroring `extract.WordCount` on the server. The server counts the
- * canonical Markdown; the editor counts visible plain text for instant feedback.
+ * LaTeX plain-text projection; the editor counts the same projection for
+ * instant feedback.
  */
 export function countWords(text: string | null | undefined): number {
   const input = text || ''
@@ -68,11 +69,12 @@ function isLetterOrDigit(code: number): boolean {
   return false
 }
 
-/* ------------------------------ Markdown preview ------------------------------ */
+/* ------------------------------ Legacy Markdown preview ------------------------------ */
 
 /**
- * Strip Markdown syntax for safe plain-text previews (version history, etc.).
- * Line structure is preserved so the caller can render with `white-space: pre-wrap`.
+ * Strip Markdown syntax for safe plain-text previews of legacy documents
+ * (versions restored from before the LaTeX editor, etc.). LaTeX previews use
+ * `latexToPlainPreview`. Line structure is preserved for `white-space: pre-wrap`.
  */
 export function markdownToPlainPreview(md: string | null | undefined): string {
   return (md || '')

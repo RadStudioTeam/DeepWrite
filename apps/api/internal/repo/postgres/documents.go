@@ -54,17 +54,17 @@ func (s *Store) CreateDocumentWithVersion(ctx context.Context, doc *domain.Docum
 
 	return s.withTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO documents (id, space_id, title, content_md, content_json, word_count, version, created_by, updated_by, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-			doc.ID, doc.SpaceID, doc.Title, doc.ContentMD, contentJSON, doc.WordCount, doc.Version,
+			INSERT INTO documents (id, space_id, title, content_md, content_tex, content_json, word_count, version, created_by, updated_by, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			doc.ID, doc.SpaceID, doc.Title, doc.ContentMD, doc.ContentTex, contentJSON, doc.WordCount, doc.Version,
 			nullableText(doc.CreatedBy), nullableText(doc.UpdatedBy), doc.CreatedAt, doc.UpdatedAt); err != nil {
 			return mapErr(err)
 		}
 		if version != nil {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO document_versions (document_id, version, title, content_md, content_json, word_count, label, created_by, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-				version.DocumentID, version.Version, version.Title, version.ContentMD, verContentJSON,
+				INSERT INTO document_versions (document_id, version, title, content_md, content_tex, content_json, word_count, label, created_by, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				version.DocumentID, version.Version, version.Title, version.ContentMD, version.ContentTex, verContentJSON,
 				version.WordCount, version.Label, nullableText(version.CreatedBy), version.CreatedAt); err != nil {
 				return mapErr(err)
 			}
@@ -78,10 +78,10 @@ func (s *Store) GetDocument(ctx context.Context, spaceID, id string) (*domain.Do
 	var contentJSON []byte
 	var created, updated time.Time
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, space_id, title, content_md, content_json, word_count, version,
+		SELECT id, space_id, title, content_md, content_tex, content_json, word_count, version,
 		       COALESCE(created_by, ''), COALESCE(updated_by, ''), created_at, updated_at
 		FROM documents WHERE id = $1 AND space_id = $2`, id, spaceID).
-		Scan(&d.ID, &d.SpaceID, &d.Title, &d.ContentMD, &contentJSON, &d.WordCount, &d.Version,
+		Scan(&d.ID, &d.SpaceID, &d.Title, &d.ContentMD, &d.ContentTex, &contentJSON, &d.WordCount, &d.Version,
 			&d.CreatedBy, &d.UpdatedBy, &created, &updated)
 	if err != nil {
 		return nil, mapErr(err)
@@ -94,16 +94,16 @@ func (s *Store) GetDocument(ctx context.Context, spaceID, id string) (*domain.Do
 
 // ListDocuments searches title/content with a case-insensitive literal
 // substring match (strpos, so % and _ are not wildcards), newest updated first.
-// The excerpt is computed from content_md with the same helper as the memory
-// store.
+// The excerpt is computed from the canonical content (LaTeX when present,
+// legacy Markdown otherwise) with the same helper as the memory store.
 func (s *Store) ListDocuments(ctx context.Context, spaceID, q string, limit, offset int) ([]domain.DocumentSummary, int, error) {
-	const where = `space_id = $1 AND ($2 = '' OR strpos(lower(title), lower($2)) > 0 OR strpos(lower(content_md), lower($2)) > 0)`
+	const where = `space_id = $1 AND ($2 = '' OR strpos(lower(title), lower($2)) > 0 OR strpos(lower(content_md), lower($2)) > 0 OR strpos(lower(content_tex), lower($2)) > 0)`
 	total, err := s.count(ctx, `SELECT count(*) FROM documents WHERE `+where, spaceID, q)
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, title, content_md, word_count, version, COALESCE(created_by, ''), updated_at, created_at
+		SELECT id, title, content_md, content_tex, word_count, version, COALESCE(created_by, ''), updated_at, created_at
 		FROM documents
 		WHERE `+where+`
 		ORDER BY updated_at DESC, id ASC
@@ -116,12 +116,12 @@ func (s *Store) ListDocuments(ctx context.Context, spaceID, q string, limit, off
 	out := make([]domain.DocumentSummary, 0)
 	for rows.Next() {
 		var sum domain.DocumentSummary
-		var content string
+		var contentMD, contentTex string
 		var updated, created time.Time
-		if err := rows.Scan(&sum.ID, &sum.Title, &content, &sum.WordCount, &sum.Version, &sum.CreatedBy, &updated, &created); err != nil {
+		if err := rows.Scan(&sum.ID, &sum.Title, &contentMD, &contentTex, &sum.WordCount, &sum.Version, &sum.CreatedBy, &updated, &created); err != nil {
 			return nil, 0, mapErr(err)
 		}
-		sum.Excerpt = rutil.Excerpt(content)
+		sum.Excerpt = rutil.DocumentExcerpt(contentTex, contentMD)
 		sum.UpdatedAt = utc(updated)
 		sum.CreatedAt = utc(created)
 		out = append(out, sum)
@@ -213,10 +213,10 @@ func (s *Store) UpdateDocument(ctx context.Context, doc *domain.Document, versio
 
 		tag, err := tx.Exec(ctx, `
 			UPDATE documents
-			SET title = $3, content_md = $4, content_json = $5, word_count = $6,
-			    version = $7, updated_by = $8, updated_at = $9
+			SET title = $3, content_md = $4, content_tex = $5, content_json = $6, word_count = $7,
+			    version = $8, updated_by = $9, updated_at = $10
 			WHERE id = $1 AND space_id = $2`,
-			doc.ID, doc.SpaceID, doc.Title, doc.ContentMD, contentJSON, doc.WordCount,
+			doc.ID, doc.SpaceID, doc.Title, doc.ContentMD, doc.ContentTex, contentJSON, doc.WordCount,
 			doc.Version, nullableText(doc.UpdatedBy), doc.UpdatedAt)
 		if err != nil {
 			return mapErr(err)
@@ -226,9 +226,9 @@ func (s *Store) UpdateDocument(ctx context.Context, doc *domain.Document, versio
 		}
 		if version != nil {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO document_versions (document_id, version, title, content_md, content_json, word_count, label, created_by, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-				version.DocumentID, version.Version, version.Title, version.ContentMD, verContentJSON,
+				INSERT INTO document_versions (document_id, version, title, content_md, content_tex, content_json, word_count, label, created_by, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				version.DocumentID, version.Version, version.Title, version.ContentMD, version.ContentTex, verContentJSON,
 				version.WordCount, version.Label, nullableText(version.CreatedBy), version.CreatedAt); err != nil {
 				return mapErr(err)
 			}
@@ -293,10 +293,10 @@ func (s *Store) GetDocumentVersion(ctx context.Context, documentID string, versi
 	var contentJSON []byte
 	var created time.Time
 	err := s.pool.QueryRow(ctx, `
-		SELECT document_id, version, title, content_md, content_json, word_count, label,
+		SELECT document_id, version, title, content_md, content_tex, content_json, word_count, label,
 		       COALESCE(created_by, ''), created_at
 		FROM document_versions WHERE document_id = $1 AND version = $2`, documentID, version).
-		Scan(&v.DocumentID, &v.Version, &v.Title, &v.ContentMD, &contentJSON, &v.WordCount, &v.Label,
+		Scan(&v.DocumentID, &v.Version, &v.Title, &v.ContentMD, &v.ContentTex, &contentJSON, &v.WordCount, &v.Label,
 			&v.CreatedBy, &created)
 	if err != nil {
 		return nil, mapErr(err)

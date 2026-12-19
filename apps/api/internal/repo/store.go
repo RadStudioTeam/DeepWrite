@@ -69,6 +69,22 @@ type Store interface {
 	ListDocumentVersions(ctx context.Context, documentID string, limit, offset int) ([]domain.DocumentVersionSummary, int, error)
 	GetDocumentVersion(ctx context.Context, documentID string, version int) (*domain.DocumentVersion, error)
 
+	// --- references ---
+	// CreateReference inserts a reference; a duplicate citation key (per space,
+	// case-insensitive) returns domain.ErrConflict.
+	CreateReference(ctx context.Context, ref *domain.Reference) error
+	GetReference(ctx context.Context, spaceID, id string) (*domain.Reference, error)
+	// GetReferenceByKey looks up a reference by citation key (case-insensitive)
+	// inside a space.
+	GetReferenceByKey(ctx context.Context, spaceID, key string) (*domain.Reference, error)
+	// ListReferences searches key/title/authors/venue/year when q is non-empty,
+	// ordered by updated_at desc then id asc; limit <= 0 means no limit.
+	ListReferences(ctx context.Context, spaceID, q string, limit, offset int) ([]domain.Reference, int, error)
+	// UpdateReference updates mutable fields; duplicate keys yield ErrConflict
+	// and missing/foreign references yield ErrNotFound.
+	UpdateReference(ctx context.Context, ref *domain.Reference) error
+	DeleteReference(ctx context.Context, spaceID, id string) error
+
 	// --- knowledge bases ---
 	CreateKnowledgeBase(ctx context.Context, kb *domain.KnowledgeBase) error
 	// GetKnowledgeBase populates SourceCount and ChunkCount.

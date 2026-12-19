@@ -12,13 +12,13 @@ apps/api/                    Go 1.27 API (module deepwrite/api)
   internal/repo/             Store port; memory/ (demo, tests) and postgres/ (prod)
   internal/providers/        ports (LLM, Embedder, Search) + vendor adapters
   internal/infra/            cache, mailer, storage, queue ports + drivers
-  internal/service/          auth, rag, writing, extraction (use cases)
+  internal/service/          auth, rag, writing, references, extraction (use cases)
   internal/httpapi/          core transport: auth, spaces, usage, runs, meta, SSE helpers
   internal/aiapi/            AI feature module mounted via httpapi.RouteRegistrar
   internal/bootstrap/        construction + lifecycle
   migrations/                embedded SQL migrations (run by postgres.Migrate)
 apps/web/                    Nuxt 4 SPA (app/ directory), npm
-  app/pages/                 /, /login, /app, /app/docs, /app/knowledge, /app/research, /app/usage, /app/settings
+  app/pages/                 /, /login, /app, /app/docs, /app/references, /app/knowledge, /app/research, /app/usage, /app/settings
   app/components/            layout, ui, dashboard, editor, copilot, knowledge, research, auth
   app/composables/           useAuth, useApi, useToast, useRuntimeMeta
   app/utils/                 http, sse, format, navigation
@@ -73,7 +73,7 @@ Environment quirks in this sandbox: Go lives at `.tools/go/bin`, and `source .to
 - **Feature modules** mount through `httpapi.RouteRegistrar`; the core server must not import feature modules. Keep exported core helpers (`CurrentAuth`, `JSON`, `WriteError`, `DecodeJSON`, `BadRequest`, `NotFound`, `Forbidden`, `QuotaExceeded`, `TooManyRequests`, `NewSSEWriter`, `Pagination`, etc.) backward compatible.
 - **Migrations are forward-only**, numbered, embedded, transactional, idempotent via `schema_migrations`. Never edit an applied migration; add a new one. Tests must run migrations from scratch.
 - **Frontend**: /app pages rely on the app shell + global auth guard; do not add per-page auth fetches. All API calls go through `useApi` or the low-level HTTP/SSE clients (same-origin `/api/v1`, cookies, envelope unwrap, 401 refresh once). Tokens must never be read/stored in JS. Feature types stay in feature files; shared types live in `app/types/api.ts`. Use design tokens in `main.css`; only scoped CSS for feature specifics. No new UI kit or CSS framework without a decision note.
-- **Editor boundary**: Lexical-specific code stays in `components/editor`. Everything else talks to the wrapper's DeepWrite API (`getSnapshot`, `getAIContext`, selection/insert commands). Persist Markdown as canonical plus optional Lexical JSON.
+- **Editor boundary**: CodeMirror/LaTeX-specific code and KaTeX preview stay in `components/editor`. Everything else talks to the wrapper's DeepWrite API (`getSnapshot`, `getAIContext`, selection/insert commands). Persist LaTeX source in `content_tex` as canonical; `content_md` is legacy Markdown (converted to an editable LaTeX view on read); do not write `content_json` from the editor.
 
 ## 4. Backend conventions
 

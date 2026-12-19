@@ -119,24 +119,53 @@ Every space lists the caller's role. Changing/removing a member takes effect at 
 ```json
 {
   "id": "uuid", "space_id": "uuid",
-  "title": "论文标题", "content_md": "# 标题\n正文……", "content_json": null,
+  "title": "论文标题", "content_tex": "\\section{引言}\n正文……", "content_md": "", "content_json": null,
   "word_count": 1234, "version": 3,
   "created_by": "uuid", "updated_by": "uuid",
   "created_at": "...", "updated_at": "..."
 }
 ```
-`content_md` is the canonical Markdown (used by AI context and export); `content_json` is an optional Lexical serialized state for lossless editor rehydration. `word_count` counts CJK characters plus Latin words.
+`content_tex` is the canonical LaTeX source written by the editor (validated at 2 MB). `content_md` is kept for legacy documents created before LaTeX became canonical: for those rows `content_tex` is **derived on read** (Markdown converted to a LaTeX body fragment) so the editor always receives an editable LaTeX view; the first LaTeX save persists `content_tex` and clears the stale Markdown projection. `content_json` is a legacy editor-state blob retained only for backward compatibility and is no longer written by the web editor. `word_count` counts CJK characters plus Latin words from the canonical plain-text projection (LaTeX markup stripped when `content_tex` is present). List excerpts use the same projection; `q` searches title, `content_md` and `content_tex`.
 
 - `GET /documents?q=&limit=&offset=` → summaries (`id,title,excerpt,word_count,version,created_by,updated_at,created_at`), newest-updated first. `q` matches title or content (case-insensitive), optional.
-- `POST /documents` `{ "title"?: "未命名文档", "content_md"?: "", "content_json"?: null }` → `201 {data: Document}`. Creates version 1.
-- `GET /documents/:id` → `{data: Document}`.
-- `PATCH /documents/:id` `{ "title"?, "content_md"?, "content_json"?, "version_label"? }` → `{data: Document}`. If Markdown content changed, increments `version` and stores a snapshot (`document_versions`) in the same operation; title-only updates don't create a version. PATCH is full-replace for content fields (not merge).
+- `POST /documents` `{ "title"?: "未命名文档", "content_tex"?: "", "content_md"?: "", "content_json"?: null }` → `201 {data: Document}`. Creates version 1. `content_tex` takes precedence for word count/excerpt.
+- `GET /documents/:id` → `{data: Document}` (legacy Markdown documents include a derived `content_tex`).
+- `PATCH /documents/:id` `{ "title"?, "content_tex"?, "content_md"?, "content_json"?, "version_label"? }` → `{data: Document}`. If either content body changed, increments `version` and stores a snapshot (`document_versions`, including `content_tex`) in the same operation; title-only updates don't create a version. Sending `content_tex` without `content_md` clears the stale legacy Markdown projection; an older client sending only a changed `content_md` retires the stored LaTeX projection so the Markdown update stays canonical.
 - `DELETE /documents/:id` → `204`. Hard delete (versions cascade).
 - `GET /documents/:id/versions?limit=&offset=` → summaries: `{document_id,version,title,label,word_count,created_by,created_at}` newest first.
-- `GET /documents/:id/versions/:version` → full snapshot incl. `content_md`, `content_json`.
-- `GET /documents/:id/export?format=md|txt` → `text/markdown; charset=utf-8` (default) or `text/plain`, with `Content-Disposition: attachment; filename="<title>.<ext>"`. `txt` returns plain text with Markdown syntax stripped minimally. DOCX/PDF exports are Phase 2.
+- `GET /documents/:id/versions/:version` → full snapshot incl. `content_tex`, `content_md`, `content_json` (derived `content_tex` for legacy versions).
+- `GET /documents/:id/export?format=tex|md|txt` → `application/x-tex; charset=utf-8` (`tex`), `text/markdown; charset=utf-8` (`md`, default) or `text/plain; charset=utf-8` (`txt`), with `Content-Disposition: attachment; filename="<title>.<ext>"`. `tex` returns the LaTeX source (legacy Markdown documents are converted; any format outside `tex|md|txt` is `400`). `md` returns the legacy Markdown body (empty for LaTeX-native documents; the UI only offers it when present). `txt` returns plain text with LaTeX Markdown/markup stripped. DOCX export is Phase 2. The web editor additionally builds self-contained `html` export and direct text-based `pdf` files in the browser from `content_tex` (HTML uses MathML math; PDF embeds selectable Unicode text laid out with the standard Simplified Chinese CID font `STSong-Light` for Chinese, Times fonts for Latin/numbers, Courier for code, real page breaks, and editor typography controls for body size, line spacing and first-line indent), resolves `\cite{key}` against the reference library and appends the bibliography in the selected style; TeX downloads from the editor also append a self-contained bibliography block when the document cites references. Those are UI-level formats and are not served by the API endpoint.
 
 Roles: any space member can read/write documents in the space for MVP. Word count is computed server-side.
+
+## References (文献库)
+
+`Reference`:
+```json
+{
+  "id": "uuid", "space_id": "uuid",
+  "key": "smith2024", "type": "article",
+  "title": "Attention Is All You Need",
+  "authors": [{"family": "Smith", "given": "John"}],
+  "editors": [],
+  "year": "2024", "container_title": "Journal of AI",
+  "publisher": "", "publisher_place": "", "institution": "",
+  "volume": "12", "issue": "3", "pages": "1--10", "edition": "",
+  "doi": "10.1000/xyz", "url": "", "isbn": "", "note": "",
+  "created_by": "uuid", "created_at": "...", "updated_at": "..."
+}
+```
+`type` is one of `article | book | inproceedings | incollection | thesis | report | misc`. `authors`/`editors` entries use `{family, given?, literal?}` (literal for organizations or unsplit/CJK names). `key` is the citation key used in `\cite{key}`: 1–64 characters, unique per space case-insensitively, and must not contain whitespace or `, { } \ % # $ & ^ ~`. Titles are required (≤1000 chars); all other fields are optional with bounded lengths. References are archived/listed per active space only.
+
+- `GET /references?q=&limit=&offset=` → `{items:[Reference],total,limit,offset}`, updated-at newest first (tie: id asc). `q` searches key, title, authors, editors, venue, publisher and year (case-insensitive substring).
+- `POST /references` `{key,type?,title,authors?,editors?,year?,container_title?,publisher?,publisher_place?,institution?,volume?,issue?,pages?,edition?,doi?,url?,isbn?,note?}` → `201 {data: Reference}`. `type` defaults to `misc`; duplicate keys return `409 reference_key_exists`.
+- `GET /references/:id` → `{data: Reference}` (`404` outside the active space).
+- `PATCH /references/:id` with any subset of the fields above → `{data: Reference}`. Omitted fields stay unchanged; explicit `[]` clears authors/editors; duplicate keys return `409 reference_key_exists`.
+- `DELETE /references/:id` → `204`.
+- `POST /references/import` `{format?: "auto"|"bibtex"|"csljson", content}` (content ≤ 2 MB) → `200 {data:{created,updated,skipped,errors:[{index,key?,message}]}}`. `auto` detects JSON (`[`/`{`) as CSL-JSON and otherwise BibTeX. Entries are upserted by citation key (case-insensitive; existing key spelling is preserved). Entries missing a key/title or failing validation are skipped and reported in `errors`; if nothing can be imported the response is `400`.
+- `GET /references/export?format=bibtex|csljson` → attachment download: `application/x-bibtex; charset=utf-8` (`references.bib`) or `application/json; charset=utf-8` (`references.json`, a CSL-JSON array), sorted by citation key. Other formats → `400`.
+
+**Citation rendering (web editor)**: documents cite entries with `\cite{key}` (also `\citep`, `\citet`, `\citealp`, `\citeauthor`, `\citeyear`, `\autocite`, `\parencite`, `\textcite`, `\nocite`; optional `[...]` arguments are accepted). The reference library is loaded per active space and `\cite{` triggers key completion. Three styles are supported client-side — `gb7714` (GB/T 7714 numeric `[1]`), `apa` (author-year `(Smith, 2024)`) and `ieee` (numeric `[1]`) — for in-text labels, the live preview bibliography, HTML/PDF export and the self-contained `thebibliography` block appended to TeX export. The style choice is stored per document in the browser; the API itself stores metadata only. `\bibliography{...}` / `\printbibliography` place the bibliography explicitly; otherwise cited entries are appended at the end. Unresolved keys render as `[key]`.
 
 ## Knowledge bases & RAG
 
@@ -198,7 +227,7 @@ Editor writing actions. Body:
   "max_tokens": 800
 }
 ```
-Semantics: `continue` continues after `context_before` (or after `text` if given); `rewrite` rewrites `text` following `instruction` (default: same meaning, clearer expression); `polish` tightens language while preserving meaning; `outline` produces a structured outline from `text`/`instruction`; `custom` follows `instruction`. If `kb_ids` non-empty, retrieve top 6 chunks per KB (deduped, max 10 total) and inject them as numbered sources; if `use_search` is true, add up to 5 web results as sources. Citations are returned in `meta`/`done`, and the model is instructed to reference them as `[1]`, `[2]` when using them. Default `max_tokens`: 800 (continue/custom), 1200 (outline), 1000 (rewrite/polish).
+Semantics: `continue` continues after `context_before` (or after `text` if given); `rewrite` rewrites `text` following `instruction` (default: same meaning, clearer expression); `polish` tightens language while preserving meaning; `outline` produces a structured outline from `text`/`instruction`; `custom` follows `instruction`. If `kb_ids` non-empty, retrieve top 6 chunks per KB (deduped, max 10 total) and inject them as numbered sources; if `use_search` is true, add up to 5 web results as sources. Citations are returned in `meta`/`done`, and the model is instructed to reference them as `[1]`, `[2]` when using them. Up to 60 entries from the active space's reference library are injected as `【可引用文献库】` (`key：summary`); the model is told to cite only those keys with `\cite{key}` and never invent keys. Default `max_tokens`: 800 (continue/custom), 1200 (outline), 1000 (rewrite/polish).
 
 ### `POST /ai/chat`
 Research assistant. Body:
@@ -226,7 +255,7 @@ If `conversation_id` is null, a conversation is created (title = first 40 chars 
 - `GET /usage/summary?from=&to=` → totals for the space and period (default current month to now), plus `plan:{name,monthly_tokens,used_tokens,remaining_tokens}` where `used_tokens` is month-to-date and `daily:[{date,prompt_tokens,completion_tokens,total_tokens,cost_micros,runs}]`. `runs` counts distinct run ids attached to usage records (compose/chat/ingest); query-embedding calls are not metered separately.
 - `GET /overview` → `{data:{stats:{documents,knowledge_bases,month_tokens,month_cost_micros},plan:{...},recent_documents:[...],recent_runs:[...],usage_daily:[...],provider:{llm,embed,search,demo_mode}}}`. `usage_daily` covers the last 14 days including today.
 
-**Audit** (owner/admin only): `GET /audit-logs?limit=&offset=` → `{items:[{id,space_id,user_id,user_email?,action,resource_type,resource_id,metadata,ip,created_at}],total}`. Recorded actions include `auth.login`, `space.create`, `space.update`, `member.add`, `member.update`, `member.remove`, `document.create`, `document.update`, `document.delete`, `kb.create`, `kb.update`, `kb.delete`, `source.create`, `source.delete`, `ai.compose`, `ai.chat`. Never include secrets, OTP codes, full document bodies, or raw prompts in audit metadata.
+**Audit** (owner/admin only): `GET /audit-logs?limit=&offset=` → `{items:[{id,space_id,user_id,user_email?,action,resource_type,resource_id,metadata,ip,created_at}],total}`. Recorded actions include `auth.login`, `space.create`, `space.update`, `member.add`, `member.update`, `member.remove`, `document.create`, `document.update`, `document.delete`, `reference.create`, `reference.update`, `reference.delete`, `reference.import`, `kb.create`, `kb.update`, `kb.delete`, `source.create`, `source.delete`, `ai.compose`, `ai.chat`. Never include secrets, OTP codes, full document bodies, or raw prompts in audit metadata.
 
 ## Health / ops
 
@@ -237,4 +266,4 @@ If `conversation_id` is null, a conversation is created (title = first 40 chars 
 
 ## Deferred (explicitly not in MVP)
 
-Workflows/Agents builder, third-party tools, CSL citation formatting & reference manager, DOCX/PDF export, real payments/invoices, BYOK provider keys, SSO, plugin marketplace, OCR, distributed crawler. The repository reserves interfaces and documentation for these without exposing fake endpoints.
+Workflows/Agents builder, third-party tools, DOCX export, real payments/invoices, BYOK provider keys, SSO, plugin marketplace, OCR, distributed crawler. The repository reserves interfaces and documentation for these without exposing fake endpoints.

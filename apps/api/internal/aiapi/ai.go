@@ -682,6 +682,11 @@ func (m *Module) aiCompose(c *gin.Context) {
 		return
 	}
 	in.KBIDs = kbs
+	if refs, _, rerr := m.store.ListReferences(ctx, auth.SpaceID, "", maxComposeRefHints, 0); rerr != nil {
+		m.logger.Warn("ai compose: list references failed", "error", rerr)
+	} else {
+		in.ReferenceHints = referenceHintsForCompose(refs)
+	}
 	used, ok := m.monthUsage(c, auth)
 	if !ok {
 		return

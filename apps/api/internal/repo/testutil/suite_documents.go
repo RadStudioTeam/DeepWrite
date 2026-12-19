@@ -253,6 +253,65 @@ func testDocuments(t *testing.T, newStore func(*testing.T) repo.Store) {
 		t.Fatalf("failed updates changed the document: %+v", finalDoc)
 	}
 
+	// --- LaTeX canonical content: create, summary, search, version, update ----
+	lwTex := bootstrap(t, st, "docs-tex", at(0))
+	texDoc := &domain.Document{
+		ID: uid(), SpaceID: lwTex.space.ID, Title: "LaTeX 论文",
+		ContentTex: `\section{方法}` + "\n" + `我们提出\textbf{新方法}并报告 95\% 的结果。`,
+		WordCount:  13, Version: 1, CreatedBy: lwTex.user.ID, UpdatedBy: lwTex.user.ID,
+		CreatedAt: at(0), UpdatedAt: at(5),
+	}
+	texVer := &domain.DocumentVersion{
+		DocumentID: texDoc.ID, Version: 1, Title: texDoc.Title,
+		ContentTex: texDoc.ContentTex, WordCount: texDoc.WordCount, CreatedBy: lwTex.user.ID, CreatedAt: at(0),
+	}
+	must(t, st.CreateDocumentWithVersion(ctx(), texDoc, texVer))
+	gotTex, err := st.GetDocument(ctx(), lwTex.space.ID, texDoc.ID)
+	must(t, err)
+	if gotTex.ContentTex != texDoc.ContentTex || gotTex.ContentMD != "" {
+		t.Fatalf("LaTeX document round-trip: %+v", gotTex)
+	}
+	gotTexVer, err := st.GetDocumentVersion(ctx(), texDoc.ID, 1)
+	must(t, err)
+	if gotTexVer.ContentTex != texDoc.ContentTex {
+		t.Fatalf("LaTeX version snapshot: %+v", gotTexVer)
+	}
+	texList, total, err := st.ListDocuments(ctx(), lwTex.space.ID, "", 10, 0)
+	must(t, err)
+	if total != 1 || len(texList) != 1 {
+		t.Fatalf("LaTeX list: total=%d len=%d", total, len(texList))
+	}
+	// Excerpt comes from the LaTeX plain projection (no markup).
+	if got := texList[0].Excerpt; !strings.Contains(got, "方法") || !strings.Contains(got, "新方法") || strings.Contains(got, `\textbf`) || strings.Contains(got, `\section`) {
+		t.Fatalf("LaTeX excerpt = %q", got)
+	}
+	// Search matches LaTeX content too.
+	found, total, err := st.ListDocuments(ctx(), lwTex.space.ID, "新方法", 10, 0)
+	must(t, err)
+	if total != 1 || len(found) != 1 || found[0].ID != texDoc.ID {
+		t.Fatalf("search over content_tex: total=%d found=%+v", total, found)
+	}
+	// Content update switches canonical LaTeX and snapshots it.
+	texNext := *gotTex
+	texNext.ContentTex = `\section{结果}` + "\n" + `准确率提升。`
+	texNext.WordCount = 7
+	texNext.Version = 2
+	texNext.UpdatedAt = at(9)
+	must(t, st.UpdateDocument(ctx(), &texNext, &domain.DocumentVersion{
+		DocumentID: texDoc.ID, Version: 2, Title: texNext.Title, ContentTex: texNext.ContentTex,
+		WordCount: 7, CreatedBy: lwTex.user.ID, CreatedAt: at(9),
+	}))
+	gotTex2, err := st.GetDocument(ctx(), lwTex.space.ID, texDoc.ID)
+	must(t, err)
+	if gotTex2.ContentTex != texNext.ContentTex || gotTex2.ContentMD != "" || gotTex2.Version != 2 || gotTex2.WordCount != 7 {
+		t.Fatalf("LaTeX update result: %+v", gotTex2)
+	}
+	gotTexV2, err := st.GetDocumentVersion(ctx(), texDoc.ID, 2)
+	must(t, err)
+	if gotTexV2.ContentTex != texNext.ContentTex || gotTexV2.WordCount != 7 {
+		t.Fatalf("LaTeX version 2: %+v", gotTexV2)
+	}
+
 	// --- listing: ordering, search, pagination, excerpt truncation ----------
 	lw := bootstrap(t, st, "docs-list", at(0))
 	dA := createDoc(t, st, lw.space.ID, lw.user.ID, "Alpha Notes", "First document with 100% coverage", at(0), at(5))

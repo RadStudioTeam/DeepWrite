@@ -5,13 +5,16 @@ import (
 	"time"
 )
 
-// Document is the canonical structured content: Markdown is used for AI
-// context/export and content_json optionally carries the editor state.
+// Document is the canonical structured content: LaTeX (content_tex) is the
+// canonical editor format. Legacy documents created before the LaTeX editor
+// carry Markdown in content_md instead; content_json is a legacy optional
+// editor-state blob kept for older clients.
 type Document struct {
 	ID          string          `json:"id"`
 	SpaceID     string          `json:"space_id"`
 	Title       string          `json:"title"`
 	ContentMD   string          `json:"content_md"`
+	ContentTex  string          `json:"content_tex"`
 	ContentJSON json.RawMessage `json:"content_json"`
 	WordCount   int             `json:"word_count"`
 	Version     int             `json:"version"`
@@ -37,6 +40,7 @@ type DocumentVersion struct {
 	Version     int             `json:"version"`
 	Title       string          `json:"title"`
 	ContentMD   string          `json:"content_md"`
+	ContentTex  string          `json:"content_tex"`
 	ContentJSON json.RawMessage `json:"content_json"`
 	WordCount   int             `json:"word_count"`
 	Label       string          `json:"label"`

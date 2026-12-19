@@ -40,14 +40,37 @@ func (m *Module) registerDocumentRoutes(auth *gin.RouterGroup) {
 type createDocumentRequest struct {
 	Title       *string         `json:"title"`
 	ContentMD   *string         `json:"content_md"`
+	ContentTex  *string         `json:"content_tex"`
 	ContentJSON json.RawMessage `json:"content_json"`
 }
 
 type updateDocumentRequest struct {
 	Title        *string         `json:"title"`
 	ContentMD    *string         `json:"content_md"`
+	ContentTex   *string         `json:"content_tex"`
 	ContentJSON  json.RawMessage `json:"content_json"`
 	VersionLabel *string         `json:"version_label"`
+}
+
+// withDerivedLatex fills content_tex for legacy Markdown documents that predate
+// the LaTeX editor, so clients can always treat content_tex as the editable
+// source. The derivation is read-only; the next content save persists it.
+func withDerivedLatex(doc *domain.Document) *domain.Document {
+	if doc == nil || strings.TrimSpace(doc.ContentTex) != "" || strings.TrimSpace(doc.ContentMD) == "" {
+		return doc
+	}
+	out := *doc
+	out.ContentTex = extract.LatexFromMarkdown(doc.ContentMD)
+	return &out
+}
+
+func versionWithDerivedLatex(v *domain.DocumentVersion) *domain.DocumentVersion {
+	if v == nil || strings.TrimSpace(v.ContentTex) != "" || strings.TrimSpace(v.ContentMD) == "" {
+		return v
+	}
+	out := *v
+	out.ContentTex = extract.LatexFromMarkdown(v.ContentMD)
+	return &out
 }
 
 // listDocuments handles GET /documents?q=&limit=&offset=.
@@ -99,6 +122,14 @@ func (m *Module) createDocument(c *gin.Context) {
 		badRequest(c, "content_md", "文档内容不能超过 2 MB")
 		return
 	}
+	contentTex := ""
+	if req.ContentTex != nil {
+		contentTex = *req.ContentTex
+	}
+	if len(contentTex) > maxDocumentContentBytes {
+		badRequest(c, "content_tex", "文档内容不能超过 2 MB")
+		return
+	}
 	contentJSON, err := normalizeContentJSON(req.ContentJSON, maxDocumentJSONBytes)
 	if err != nil {
 		m.writeServiceError(c, err)
@@ -122,8 +153,9 @@ func (m *Module) createDocument(c *gin.Context) {
 		SpaceID:     auth.SpaceID,
 		Title:       title,
 		ContentMD:   contentMD,
+		ContentTex:  contentTex,
 		ContentJSON: contentJSON,
-		WordCount:   extract.WordCount(contentMD),
+		WordCount:   extract.DocumentWordCount(contentTex, contentMD),
 		Version:     1,
 		CreatedBy:   auth.UserID,
 		UpdatedBy:   auth.UserID,
@@ -135,6 +167,7 @@ func (m *Module) createDocument(c *gin.Context) {
 		Version:     1,
 		Title:       doc.Title,
 		ContentMD:   doc.ContentMD,
+		ContentTex:  doc.ContentTex,
 		ContentJSON: doc.ContentJSON,
 		WordCount:   doc.WordCount,
 		Label:       "",
@@ -146,7 +179,7 @@ func (m *Module) createDocument(c *gin.Context) {
 		return
 	}
 	m.audit(c, auth, "document.create", "document", doc.ID, map[string]any{"title": doc.Title, "version": doc.Version})
-	httpapi.JSON(c, http.StatusCreated, doc)
+	httpapi.JSON(c, http.StatusCreated, withDerivedLatex(doc))
 }
 
 // getDocument handles GET /documents/:id.
@@ -160,7 +193,7 @@ func (m *Module) getDocument(c *gin.Context) {
 		httpapi.WriteError(c, err)
 		return
 	}
-	httpapi.JSON(c, http.StatusOK, doc)
+	httpapi.JSON(c, http.StatusOK, withDerivedLatex(doc))
 }
 
 // updateDocument handles PATCH /documents/:id. Content updates increment the
@@ -179,11 +212,12 @@ func (m *Module) updateDocument(c *gin.Context) {
 
 	// Validate supplied fields up front (before taking the per-document lock).
 	var (
-		newTitle    *string
-		newContent  *string
-		newJSON     json.RawMessage
-		jsonTouched bool
-		label       string
+		newTitle      *string
+		newContent    *string
+		newContentTex *string
+		newJSON       json.RawMessage
+		jsonTouched   bool
+		label         string
 	)
 	if req.Title != nil {
 		t, err := validateTitle("title", *req.Title)
@@ -199,6 +233,13 @@ func (m *Module) updateDocument(c *gin.Context) {
 			return
 		}
 		newContent = req.ContentMD
+	}
+	if req.ContentTex != nil {
+		if len(*req.ContentTex) > maxDocumentContentBytes {
+			badRequest(c, "content_tex", "文档内容不能超过 2 MB")
+			return
+		}
+		newContentTex = req.ContentTex
 	}
 	if req.ContentJSON != nil {
 		cj, err := normalizeContentJSON(req.ContentJSON, maxDocumentJSONBytes)
@@ -232,18 +273,30 @@ func (m *Module) updateDocument(c *gin.Context) {
 		title = *newTitle
 	}
 	contentMD := old.ContentMD
+	contentTex := old.ContentTex
 	if newContent != nil {
 		contentMD = *newContent
+		if newContentTex == nil && contentMD != old.ContentMD {
+			// An older client saved Markdown: it becomes canonical again and
+			// the LaTeX projection is retired.
+			contentTex = ""
+		}
+	} else if newContentTex != nil && *newContentTex != old.ContentTex {
+		// LaTeX became canonical; drop the stale legacy Markdown projection.
+		contentMD = ""
+	}
+	if newContentTex != nil {
+		contentTex = *newContentTex
 	}
 	contentJSON := old.ContentJSON
 	if jsonTouched {
 		contentJSON = newJSON
 	}
 	jsonChanged := !rawJSONEqual(old.ContentJSON, contentJSON)
-	contentChanged := contentMD != old.ContentMD
+	contentChanged := contentMD != old.ContentMD || contentTex != old.ContentTex
 	titleChanged := title != old.Title
 	if !contentChanged && !titleChanged && !jsonChanged {
-		httpapi.JSON(c, http.StatusOK, old)
+		httpapi.JSON(c, http.StatusOK, withDerivedLatex(old))
 		return
 	}
 
@@ -251,8 +304,9 @@ func (m *Module) updateDocument(c *gin.Context) {
 	doc := *old
 	doc.Title = title
 	doc.ContentMD = contentMD
+	doc.ContentTex = contentTex
 	doc.ContentJSON = contentJSON
-	doc.WordCount = extract.WordCount(contentMD)
+	doc.WordCount = extract.DocumentWordCount(contentTex, contentMD)
 	doc.UpdatedBy = auth.UserID
 	doc.UpdatedAt = now
 
@@ -264,6 +318,7 @@ func (m *Module) updateDocument(c *gin.Context) {
 			Version:     doc.Version,
 			Title:       doc.Title,
 			ContentMD:   doc.ContentMD,
+			ContentTex:  doc.ContentTex,
 			ContentJSON: doc.ContentJSON,
 			WordCount:   doc.WordCount,
 			Label:       label,
@@ -284,7 +339,7 @@ func (m *Module) updateDocument(c *gin.Context) {
 		return
 	}
 	m.audit(c, auth, "document.update", "document", doc.ID, map[string]any{"title": doc.Title, "version": doc.Version})
-	httpapi.JSON(c, http.StatusOK, &doc)
+	httpapi.JSON(c, http.StatusOK, withDerivedLatex(&doc))
 }
 
 // deleteDocument handles DELETE /documents/:id (hard delete; versions cascade).
@@ -353,10 +408,10 @@ func (m *Module) getDocumentVersion(c *gin.Context) {
 		httpapi.WriteError(c, err)
 		return
 	}
-	httpapi.JSON(c, http.StatusOK, version)
+	httpapi.JSON(c, http.StatusOK, versionWithDerivedLatex(version))
 }
 
-// exportDocument handles GET /documents/:id/export?format=md|txt.
+// exportDocument handles GET /documents/:id/export?format=tex|md|txt.
 func (m *Module) exportDocument(c *gin.Context) {
 	auth, ok := m.auth(c)
 	if !ok {
@@ -372,6 +427,9 @@ func (m *Module) exportDocument(c *gin.Context) {
 		contentType string
 	)
 	switch format {
+	case "tex":
+		ext = "tex"
+		contentType = "application/x-tex; charset=utf-8"
 	case "md":
 		ext = "md"
 		contentType = "text/markdown; charset=utf-8"
@@ -379,7 +437,7 @@ func (m *Module) exportDocument(c *gin.Context) {
 		ext = "txt"
 		contentType = "text/plain; charset=utf-8"
 	default:
-		badRequest(c, "format", "导出格式仅支持 md 或 txt")
+		badRequest(c, "format", "导出格式仅支持 tex、md 或 txt")
 		return
 	}
 	doc, err := m.store.GetDocument(c.Request.Context(), auth.SpaceID, c.Param("id"))
@@ -387,10 +445,16 @@ func (m *Module) exportDocument(c *gin.Context) {
 		httpapi.WriteError(c, err)
 		return
 	}
-	if format == "md" {
+	switch format {
+	case "tex":
+		content = doc.ContentTex
+		if strings.TrimSpace(content) == "" && strings.TrimSpace(doc.ContentMD) != "" {
+			content = extract.LatexFromMarkdown(doc.ContentMD)
+		}
+	case "md":
 		content = doc.ContentMD
-	} else {
-		content = extract.StripMarkdown(doc.ContentMD)
+	default:
+		content = extract.DocumentPlainText(doc.ContentTex, doc.ContentMD)
 	}
 	c.Header("Content-Disposition", contentDisposition(doc.Title, ext))
 	c.Header("X-Content-Type-Options", "nosniff")

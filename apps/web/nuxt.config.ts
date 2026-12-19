@@ -16,6 +16,7 @@ export default defineNuxtConfig({
   css: [
     '@fontsource-variable/noto-serif-sc/index.css',
     '@fontsource-variable/noto-sans-sc/index.css',
+    'katex/dist/katex.min.css',
     '~/assets/css/main.css',
   ],
 

@@ -35,6 +35,9 @@ type Store struct {
 	documents map[string]*domain.Document                // documentID -> document
 	versions  map[string]map[int]*domain.DocumentVersion // documentID -> version -> snapshot
 
+	references    map[string]*domain.Reference // referenceID -> reference
+	referenceKeys map[string]string            // spaceID+"\x00"+lower(key) -> referenceID
+
 	knowledgeBases map[string]*domain.KnowledgeBase
 	sources        map[string]*domain.Source
 	chunks         map[string]map[string]*domain.Chunk // sourceID -> chunkID -> chunk
@@ -57,6 +60,8 @@ func New() *Store {
 		sessionTokens:  make(map[string]string),
 		documents:      make(map[string]*domain.Document),
 		versions:       make(map[string]map[int]*domain.DocumentVersion),
+		references:     make(map[string]*domain.Reference),
+		referenceKeys:  make(map[string]string),
 		knowledgeBases: make(map[string]*domain.KnowledgeBase),
 		sources:        make(map[string]*domain.Source),
 		chunks:         make(map[string]map[string]*domain.Chunk),

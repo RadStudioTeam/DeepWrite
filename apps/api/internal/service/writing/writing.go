@@ -79,17 +79,25 @@ type Source struct {
 	Content string
 }
 
+// ReferenceHint is one bibliographic entry from the space's reference library,
+// surfaced to the model so it can cite real \cite{key} entries.
+type ReferenceHint struct {
+	Key     string
+	Summary string
+}
+
 // ComposeInput is the validated compose request.
 type ComposeInput struct {
-	Action        string
-	Instruction   string
-	Text          string
-	ContextBefore string
-	ContextAfter  string
-	DocumentID    string
-	KBIDs         []string
-	UseSearch     bool
-	MaxTokens     int
+	Action         string
+	Instruction    string
+	Text           string
+	ContextBefore  string
+	ContextAfter   string
+	DocumentID     string
+	KBIDs          []string
+	UseSearch      bool
+	MaxTokens      int
+	ReferenceHints []ReferenceHint
 }
 
 // ChatInput is the validated chat request.
@@ -196,12 +204,13 @@ func ChatTitle(message string) string {
 
 // --- prompts -----------------------------------------------------------------
 
-const composeSystemPrompt = `你是 DeepWrite 的学术写作助手，负责帮助用户完成论文、研究笔记与学术文档的写作任务。请严格遵守以下规则：
-1. 只输出可以直接放入文档的正文内容，不要输出寒暄、解释或“以下是”之类的引导语。
+const composeSystemPrompt = `你是 DeepWrite 的学术写作助手，负责帮助用户完成论文、研究笔记与学术文档的写作任务。文档正文采用 LaTeX 源码编辑，请严格遵守以下规则：
+1. 只输出可以直接插入文档正文的 LaTeX 片段（例如 \section{...}、\subsection{...}、\textbf{...}、\textit{...}、\begin{itemize}...\end{itemize}、行内公式 $...$、行间公式 \[...\]）；不要输出 \documentclass、\usepackage 等导言区，不要输出 Markdown 代码围栏、寒暄、解释或“以下是”之类的引导语。
 2. 如果提供了【参考资料】，只能将其作为事实与论据来源；引用时在相关句末用 [n] 标注资料编号（n 为资料编号）。不得编造资料、数据、文献或作者；资料不足时请明确说明，不要虚构。
 3. 不要大段复制参考资料原文；需要引用时请用自己的语言概括并标注 [n]。
 4. 保持学术写作的严谨、克制与连贯；使用与用户输入相同的语言作答（用户用中文则用中文，用英文则用英文）。
-5. 除非任务要求提纲，否则不要输出 Markdown 代码围栏或多余标题。
+5. 不要输出 Markdown 语法（如 **加粗**、# 标题、- 列表）；正文中的 %、&、_、# 等特殊字符请按 LaTeX 规则转义。
+6. 如果【可引用文献库】列出了文献，正文需要引用文献时请使用 \cite{键名}（多个键用逗号分隔，例如 \cite{smith2024} 或 \cite{smith2024,lee2023}）；只能引用列出的键名，不得编造键名、作者或条目。文献库为空或未列出时不要输出 \cite。
 【模式】compose`
 
 const chatSystemPrompt = `你是 DeepWrite 的研究助手，负责基于用户的知识库资料与检索结果回答研究问题。请严格遵守以下规则：
@@ -223,7 +232,7 @@ func actionGuidance(action string) string {
 	case ActionPolish:
 		return "请润色【待处理文本】，在不改变原意的前提下使语言更准确、简洁、流畅；如【写作要求】有额外说明，请一并遵循。"
 	case ActionOutline:
-		return "请根据【待处理文本】或【写作要求】整理出一份层次清晰、可直接用于写作的结构化提纲（使用中文序号或 Markdown 标题），各条目应具体、可执行。"
+		return "请根据【待处理文本】或【写作要求】整理出一份层次清晰、可直接用于写作的结构化提纲（使用 \\section{...}、\\subsection{...} 与 \\begin{enumerate}...\\end{enumerate} 等 LaTeX 结构），各条目应具体、可执行。"
 	case ActionCustom:
 		return "请严格按照【写作要求】完成写作任务；如同时提供了【待处理文本】，请以其为素材处理。"
 	default:
@@ -246,6 +255,8 @@ func ComposeMessages(in ComposeInput, sources []Source) []providers.ChatMessage 
 	user.WriteString(orNone(in.ContextAfter))
 	user.WriteString("\n")
 	user.WriteString(sourcesBlock(sources))
+	user.WriteString("\n")
+	user.WriteString(referencesBlock(in.ReferenceHints))
 
 	system := composeSystemPrompt + "\n【任务类型】" + in.Action + "\n" + actionGuidance(in.Action)
 	return []providers.ChatMessage{
@@ -342,6 +353,45 @@ func sourcesBlock(sources []Source) string {
 		b.WriteString(body)
 		b.WriteString("\n\n")
 		budget -= utf8.RuneCountInString(head) + utf8.RuneCountInString(body) + 2
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+const (
+	maxReferenceSummaryRunes = 240
+	maxTotalReferenceRunes   = 6000
+)
+
+// referencesBlock renders the 【可引用文献库】 section listing citation keys the
+// model may cite with \cite{key}. Total size and per-entry length are bounded.
+func referencesBlock(hints []ReferenceHint) string {
+	var b strings.Builder
+	b.WriteString("【可引用文献库】\n")
+	if len(hints) == 0 {
+		b.WriteString(noReferenceMarker)
+		return b.String()
+	}
+	budget := maxTotalReferenceRunes
+	for _, h := range hints {
+		key := strings.TrimSpace(h.Key)
+		if key == "" {
+			continue
+		}
+		summary := strings.Join(strings.Fields(h.Summary), " ")
+		summary = TruncateRunes(summary, maxReferenceSummaryRunes)
+		line := "- " + key
+		if summary != "" {
+			line += "：" + summary
+		}
+		line += "\n"
+		if utf8.RuneCountInString(line) > budget {
+			break
+		}
+		b.WriteString(line)
+		budget -= utf8.RuneCountInString(line)
+	}
+	if strings.TrimSpace(b.String()) == "【可引用文献库】" {
+		b.WriteString(noReferenceMarker)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

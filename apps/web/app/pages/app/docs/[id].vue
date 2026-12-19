@@ -6,14 +6,20 @@ import {
   AlignLeft,
   ArrowLeft,
   ArrowUpRight,
+  BookOpen,
   Check,
   ChevronDown,
   Download,
+  FileCode2,
   FileText,
+  Globe,
   History,
+  Library,
   Plus,
+  Printer,
   RotateCw,
   Sparkles,
+  Type,
 } from 'lucide-vue-next'
 import type { Document } from '~/types/api'
 import type {
@@ -24,8 +30,27 @@ import type {
   ExportFormat,
 } from '~/types/editor'
 import { apiUrl, toApiError } from '~/utils/http'
+import { escapeHtml, type KatexLike } from '~/utils/latex'
+import { buildDocumentHtml } from '~/utils/exportDocument'
 import { formatDateTime, formatRelative, formatWordCount } from '~/utils/format'
 import { DEFAULT_DOC_TITLE, countWords, normalizeDocTitle, timeOfDay } from '~/utils/editor'
+import {
+  BODY_SIZE_OPTIONS,
+  DEFAULT_TYPOGRAPHY,
+  LINE_SPACING_OPTIONS,
+  loadDocumentTypography,
+  normalizeTypography,
+  saveDocumentTypography,
+  type DocumentTypographyOptions,
+} from '~/utils/typography'
+import type { CitationStyle, Reference } from '~/types/reference'
+import {
+  CITATION_STYLES,
+  appendBibliographyToTex,
+  loadDocumentCitationStyle,
+  referenceSummary,
+  saveDocumentCitationStyle,
+} from '~/utils/references'
 import DocumentEditor from '~/components/editor/DocumentEditor.vue'
 import VersionHistoryDrawer from '~/components/editor/VersionHistoryDrawer.vue'
 import CopilotPanel from '~/components/copilot/CopilotPanel.vue'
@@ -117,6 +142,8 @@ async function loadDocument(): Promise<void> {
     notFound.value = true
     return
   }
+  syncTypographyForDocument(id)
+  citationStyle.value = loadDocumentCitationStyle(id)
   const seq = ++loadSeq
   loading.value = true
   loadError.value = ''
@@ -126,7 +153,7 @@ async function loadDocument(): Promise<void> {
     if (seq !== loadSeq) return
     applyLoadedDocument(data)
     const editor = await waitForEditor()
-    editor?.setContent({ contentJson: data.content_json, contentMd: data.content_md })
+    editor?.setContent({ contentTex: data.content_tex, contentMd: data.content_md })
   } catch (error) {
     if (seq !== loadSeq) return
     const apiError = toApiError(error)
@@ -165,6 +192,10 @@ function resetForNewDocument(): void {
   loadError.value = ''
   historyOpen.value = false
   exportOpen.value = false
+  typographyOpen.value = false
+  citationsOpen.value = false
+  citationQuery.value = ''
+  typography.value = { ...DEFAULT_TYPOGRAPHY }
   copilotOpen.value = false
   reloadConfirmOpen.value = false
   editorRef.value = null
@@ -275,8 +306,7 @@ async function performSave(): Promise<boolean> {
     if (dirtyContent.value) {
       if (!editor) return false
       snapshot = editor.getSnapshot()
-      payload.content_md = snapshot.markdown
-      payload.content_json = snapshot.json
+      payload.content_tex = snapshot.latex
     }
     if (Object.keys(payload).length === 0) return true
 
@@ -367,8 +397,7 @@ function buildSavePayload(): DocumentPatch | null {
   if (dirtyContent.value) {
     const snapshot = editorRef.value?.getSnapshot()
     if (!snapshot) return null
-    payload.content_md = snapshot.markdown
-    payload.content_json = snapshot.json
+    payload.content_tex = snapshot.latex
   }
   return Object.keys(payload).length > 0 ? payload : null
 }
@@ -405,10 +434,122 @@ const exporting = ref<ExportFormat | null>(null)
 const exportBtn = ref<HTMLButtonElement | null>(null)
 const exportMenu = ref<HTMLElement | null>(null)
 
+/* ------------------------------ References & citations ------------------------------ */
+
+const references = ref<Reference[]>([])
+const referencesError = ref('')
+const citationStyle = ref<CitationStyle>('gb7714')
+const citationsOpen = ref(false)
+const citationQuery = ref('')
+const citationsBtn = ref<HTMLButtonElement | null>(null)
+const citationsPanel = ref<HTMLElement | null>(null)
+
+const filteredReferences = computed(() => {
+  const needle = citationQuery.value.trim().toLowerCase()
+  const list = references.value.filter((ref) => {
+    if (!needle) return true
+    return [ref.key, ref.title, ref.year, ref.container_title, ...ref.authors.map((a) => `${a.family} ${a.given ?? ''} ${a.literal ?? ''}`)]
+      .join(' ')
+      .toLowerCase()
+      .includes(needle)
+  })
+  return list.slice(0, 60)
+})
+
+async function loadReferences(): Promise<void> {
+  referencesError.value = ''
+  try {
+    const collected: Reference[] = []
+    for (let offset = 0; offset < 1000; offset += 100) {
+      const page = await api.get<{ items: Reference[]; total: number }>('/references', {
+        query: { limit: 100, offset },
+        silent: true,
+      })
+      collected.push(...(page.items ?? []))
+      if (collected.length >= page.total || page.items.length < 100) break
+    }
+    references.value = collected
+  } catch (error) {
+    referencesError.value = toApiError(error).message || '文献库加载失败，可稍后重试。'
+  }
+}
+
+function toggleCitations(): void {
+  citationsOpen.value = !citationsOpen.value
+  if (citationsOpen.value) {
+    exportOpen.value = false
+    typographyOpen.value = false
+    void nextTick(() => {
+      citationsPanel.value?.querySelector<HTMLInputElement>('input')?.focus()
+    })
+  }
+}
+
+function closeCitations(returnFocus = false): void {
+  if (!citationsOpen.value) return
+  citationsOpen.value = false
+  if (returnFocus) citationsBtn.value?.focus()
+}
+
+function setCitationStyle(style: CitationStyle): void {
+  citationStyle.value = style
+  if (docId.value) saveDocumentCitationStyle(docId.value, style)
+}
+
+function insertReferenceCitation(key: string): void {
+  const editor = editorRef.value
+  if (!editor) return
+  editor.insertAtSelection(`\\cite{${key}}`)
+  editor.focus()
+  closeCitations()
+}
+
+/* ------------------------------ Typography (PDF) ------------------------------ */
+
+const typographyOpen = ref(false)
+const typography = ref<DocumentTypographyOptions>({ ...DEFAULT_TYPOGRAPHY })
+const typographyBtn = ref<HTMLButtonElement | null>(null)
+const typographyPanel = ref<HTMLElement | null>(null)
+
+function syncTypographyForDocument(id: string): void {
+  typography.value = loadDocumentTypography(id)
+}
+
+function toggleTypography(): void {
+  typographyOpen.value = !typographyOpen.value
+  if (typographyOpen.value) {
+    exportOpen.value = false
+    citationsOpen.value = false
+    void nextTick(() => {
+      typographyPanel.value?.querySelector<HTMLButtonElement>('button')?.focus()
+    })
+  }
+}
+
+function closeTypography(returnFocus = false): void {
+  if (!typographyOpen.value) return
+  typographyOpen.value = false
+  if (returnFocus) typographyBtn.value?.focus()
+}
+
+function setTypography(patch: Partial<DocumentTypographyOptions>): void {
+  typography.value = normalizeTypography({ ...typography.value, ...patch })
+  if (docId.value) saveDocumentTypography(docId.value, typography.value)
+}
+
+function resetTypography(): void {
+  setTypography({ ...DEFAULT_TYPOGRAPHY })
+}
+
+function onFirstLineIndentChange(event: Event): void {
+  setTypography({ firstLineIndent: (event.target as HTMLInputElement).checked })
+}
+
 function toggleExport(): void {
   if (exporting.value) return
   exportOpen.value = !exportOpen.value
   if (exportOpen.value) {
+    typographyOpen.value = false
     void nextTick(() => {
       exportMenu.value?.querySelector<HTMLButtonElement>('button')?.focus()
     })
@@ -422,11 +563,26 @@ function closeExportMenu(returnFocus = false): void {
 }
 
 function onDocumentClick(event: MouseEvent): void {
-  if (!exportOpen.value) return
   const target = event.target as Node | null
   if (!target) return
-  if (exportMenu.value?.contains(target) || exportBtn.value?.contains(target)) return
-  exportOpen.value = false
+  if (
+    exportOpen.value &&
+    !(exportMenu.value?.contains(target) || exportBtn.value?.contains(target))
+  ) {
+    exportOpen.value = false
+  }
+  if (
+    typographyOpen.value &&
+    !(typographyPanel.value?.contains(target) || typographyBtn.value?.contains(target))
+  ) {
+    typographyOpen.value = false
+  }
+  if (
+    citationsOpen.value &&
+    !(citationsPanel.value?.contains(target) || citationsBtn.value?.contains(target))
+  ) {
+    citationsOpen.value = false
+  }
 }
 
 function safeFilename(raw: string): string {
@@ -438,12 +594,75 @@ function safeFilename(raw: string): string {
   return cleaned || DEFAULT_DOC_TITLE
 }
 
+function triggerDownload(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  link.rel = 'noopener'
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 2000)
+}
+
+async function loadExportKatex(): Promise<KatexLike> {
+  try {
+    const mod = await import('katex')
+    return ((mod as { default?: unknown }).default ?? mod) as KatexLike
+  } catch {
+    // Keep the export usable even when the math renderer cannot load.
+    return {
+      renderToString(tex: string) {
+        return `<code class="lp-math-error">${escapeHtml(tex)}</code>`
+      },
+    }
+  }
+}
+
 async function downloadExport(format: ExportFormat): Promise<void> {
   if (exporting.value || !doc.value) return
   closeExportMenu()
   exporting.value = format
   const targetId = String(doc.value.id)
   try {
+    if (format === 'html' || format === 'pdf') {
+      // Export what is currently in the editor, without forcing an extra save.
+      const source =
+        editorRef.value?.getSnapshot()?.latex ||
+        doc.value.content_tex ||
+        doc.value.content_md ||
+        ''
+      const exportTitle = title.value.trim() || doc.value.title || DEFAULT_DOC_TITLE
+      const filename = `${safeFilename(exportTitle)}.${format}`
+      if (format === 'html') {
+        const katex = await loadExportKatex()
+        const { html, warnings } = buildDocumentHtml({
+          title: exportTitle,
+          source,
+          katex,
+          references: references.value,
+          citationStyle: citationStyle.value,
+        })
+        triggerDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), filename)
+        const note = warnings.length > 0 ? '（部分公式按 LaTeX 源码显示）' : ''
+        toast.success('已开始导出', `HTML 文件：${filename}${note}`)
+      } else {
+        const { exportPdfBlob } = await import('~/utils/pdfExport')
+        const { blob, warnings } = await exportPdfBlob({
+          title: exportTitle,
+          source,
+          typography: typography.value,
+          references: references.value,
+          citationStyle: citationStyle.value,
+        })
+        triggerDownload(blob, filename)
+        const note = warnings.length > 0 ? '（部分公式按 LaTeX 源码显示）' : ''
+        toast.success('已开始导出', `PDF 文件：${filename}${note}`)
+      }
+      return
+    }
     if (hasUnsaved.value) {
       const ok = await flushSaveFully()
       if (!ok) toast.warning('导出的是上次保存的内容', '当前修改尚未保存成功，请稍后重试保存。')
@@ -469,21 +688,22 @@ async function downloadExport(format: ExportFormat): Promise<void> {
       }
       throw new Error(message)
     }
-    const text = await response.text()
-    const mime = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8'
+    const rawText = await response.text()
+    const text =
+      format === 'tex'
+        ? appendBibliographyToTex(rawText, references.value, citationStyle.value)
+        : rawText
+    const mime =
+      format === 'tex'
+        ? 'application/x-tex;charset=utf-8'
+        : format === 'md'
+          ? 'text/markdown;charset=utf-8'
+          : 'text/plain;charset=utf-8'
     const blob = new Blob([text], { type: mime })
     const filename = `${safeFilename(title.value || doc.value?.title || '')}.${format}`
-    const objectUrl = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = objectUrl
-    link.download = filename
-    link.rel = 'noopener'
-    link.style.display = 'none'
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 2000)
-    toast.success('已开始导出', format === 'md' ? `Markdown 文件：${filename}` : `纯文本文件：${filename}`)
+    triggerDownload(blob, filename)
+    const label = format === 'tex' ? 'LaTeX 文件' : format === 'md' ? 'Markdown 文件' : '纯文本文件'
+    toast.success('已开始导出', `${label}：${filename}`)
   } catch (error) {
     toast.error('导出失败', error instanceof Error ? error.message : '请稍后重试。')
   } finally {
@@ -522,7 +742,7 @@ async function applyRestoredDocument(updated: Document): Promise<void> {
   lastSavedAt.value = new Date()
   editorSelection.value = ''
   const editor = await waitForEditor()
-  editor?.setContent({ contentJson: updated.content_json, contentMd: updated.content_md })
+  editor?.setContent({ contentTex: updated.content_tex, contentMd: updated.content_md })
 }
 
 function onHistoryRestored(updated: Document): void {
@@ -592,6 +812,14 @@ function onWindowKeydown(event: KeyboardEvent): void {
     closeExportMenu(true)
     return
   }
+  if (typographyOpen.value) {
+    closeTypography(true)
+    return
+  }
+  if (citationsOpen.value) {
+    closeCitations(true)
+    return
+  }
   if (copilotOpen.value) {
     copilotOpen.value = false
   }
@@ -655,6 +883,7 @@ onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown)
   document.addEventListener('click', onDocumentClick)
   void loadDocument()
+  void loadReferences()
 })
 
 onBeforeUnmount(() => {
@@ -798,6 +1027,157 @@ onBeforeUnmount(() => {
             版本历史
           </button>
 
+          <div class="ed-typo">
+            <button
+              ref="citationsBtn"
+              type="button"
+              class="btn btn-ghost btn-sm ed-typo-btn"
+              aria-haspopup="dialog"
+              aria-controls="doc-citations-panel"
+              :aria-expanded="citationsOpen"
+              title="文献引用：选择引用样式或插入 \\cite 引用"
+              @click="toggleCitations"
+            >
+              <Library :size="15" :stroke-width="1.8" aria-hidden="true" />
+              引用
+            </button>
+            <Transition name="ed-menu">
+              <div
+                v-if="citationsOpen"
+                id="doc-citations-panel"
+                ref="citationsPanel"
+                class="ed-typo-panel ed-cite-panel"
+                role="dialog"
+                aria-label="文献引用"
+              >
+                <div class="ed-cite-head">
+                  <p class="ed-typo-panel__title">文献引用</p>
+                  <NuxtLink to="/app/references" class="ed-cite-manage" @click="closeCitations()">
+                    管理文献
+                  </NuxtLink>
+                </div>
+                <div class="ed-typo-field">
+                  <span class="ed-typo-field__label">引用样式</span>
+                  <div class="ed-typo-options" role="group" aria-label="引用样式">
+                    <button
+                      v-for="option in CITATION_STYLES"
+                      :key="option.value"
+                      type="button"
+                      class="ed-typo-option"
+                      :class="{ 'is-active': citationStyle === option.value }"
+                      :aria-pressed="citationStyle === option.value"
+                      :title="option.description"
+                      @click="setCitationStyle(option.value)"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                </div>
+                <input
+                  v-model="citationQuery"
+                  class="input ed-cite-search"
+                  type="search"
+                  placeholder="搜索键名、作者或题名"
+                  aria-label="搜索文献"
+                />
+                <p v-if="referencesError" class="ed-cite-empty">{{ referencesError }}</p>
+                <p v-else-if="references.length === 0" class="ed-cite-empty">
+                  文献库还是空的。
+                  <NuxtLink to="/app/references" @click="closeCitations()">去添加或导入文献</NuxtLink>
+                </p>
+                <p v-else-if="filteredReferences.length === 0" class="ed-cite-empty">没有匹配的文献</p>
+                <ul v-else class="ed-cite-list">
+                  <li v-for="ref in filteredReferences" :key="ref.id">
+                    <button
+                      type="button"
+                      class="ed-cite-item"
+                      :title="`插入 \\cite{${ref.key}}`"
+                      @click="insertReferenceCitation(ref.key)"
+                    >
+                      <code class="ed-cite-item__key">{{ ref.key }}</code>
+                      <span class="ed-cite-item__meta">{{ referenceSummary(ref) }}</span>
+                    </button>
+                  </li>
+                </ul>
+                <p class="ed-typo-panel__hint ed-cite-hint">点击条目插入 \cite{键名}；正文中输入 \cite{ 也会自动补全。</p>
+              </div>
+            </Transition>
+          </div>
+
+          <div class="ed-typo">
+            <button
+              ref="typographyBtn"
+              type="button"
+              class="btn btn-ghost btn-sm ed-typo-btn"
+              aria-haspopup="dialog"
+              aria-controls="doc-typography-panel"
+              :aria-expanded="typographyOpen"
+              title="排版设置：科研论文版式（宋体 + Times New Roman）"
+              @click="toggleTypography"
+            >
+              <Type :size="15" :stroke-width="1.8" aria-hidden="true" />
+              排版
+            </button>
+            <Transition name="ed-menu">
+              <div
+                v-if="typographyOpen"
+                id="doc-typography-panel"
+                ref="typographyPanel"
+                class="ed-typo-panel"
+                role="dialog"
+                aria-label="文档排版设置"
+              >
+                <p class="ed-typo-panel__title">文档排版</p>
+                <p class="ed-typo-panel__pair">中文宋体 · 西文与数字 Times New Roman</p>
+                <div class="ed-typo-field">
+                  <span class="ed-typo-field__label">正文字号</span>
+                  <div class="ed-typo-options" role="group" aria-label="正文字号">
+                    <button
+                      v-for="option in BODY_SIZE_OPTIONS"
+                      :key="option.value"
+                      type="button"
+                      class="ed-typo-option"
+                      :class="{ 'is-active': typography.bodySize === option.value }"
+                      :aria-pressed="typography.bodySize === option.value"
+                      :title="`${option.label} · ${option.hint}`"
+                      @click="setTypography({ bodySize: option.value })"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                </div>
+                <div class="ed-typo-field">
+                  <span class="ed-typo-field__label">行距</span>
+                  <div class="ed-typo-options" role="group" aria-label="行距">
+                    <button
+                      v-for="option in LINE_SPACING_OPTIONS"
+                      :key="option.value"
+                      type="button"
+                      class="ed-typo-option"
+                      :class="{ 'is-active': typography.lineSpacing === option.value }"
+                      :aria-pressed="typography.lineSpacing === option.value"
+                      @click="setTypography({ lineSpacing: option.value })"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                </div>
+                <label class="ed-typo-check">
+                  <input
+                    type="checkbox"
+                    :checked="typography.firstLineIndent"
+                    @change="onFirstLineIndentChange"
+                  />
+                  <span>正文首行缩进 2 字符</span>
+                </label>
+                <div class="ed-typo-panel__foot">
+                  <span class="ed-typo-panel__hint">作用于 PDF 导出，自动分页</span>
+                  <button type="button" class="ed-typo-reset" @click="resetTypography">恢复默认</button>
+                </div>
+              </div>
+            </Transition>
+          </div>
+
           <div class="ed-export">
             <button
               ref="exportBtn"
@@ -819,13 +1199,39 @@ onBeforeUnmount(() => {
                   type="button"
                   class="ed-menu__item"
                   role="menuitem"
-                  aria-label="导出 Markdown"
-                  @click="downloadExport('md')"
+                  aria-label="导出 HTML"
+                  @click="downloadExport('html')"
                 >
-                  <span class="ed-menu__icon" aria-hidden="true"><FileText :size="16" :stroke-width="1.7" /></span>
+                  <span class="ed-menu__icon" aria-hidden="true"><Globe :size="16" :stroke-width="1.7" /></span>
                   <span class="ed-menu__text">
-                    <span class="ed-menu__title">Markdown</span>
-                    <span class="ed-menu__sub">.md · 保留标题、列表与强调</span>
+                    <span class="ed-menu__title">网页 HTML</span>
+                    <span class="ed-menu__sub">.html · 排版后的独立网页，公式离线可读</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="ed-menu__item"
+                  role="menuitem"
+                  aria-label="导出 PDF"
+                  @click="downloadExport('pdf')"
+                >
+                  <span class="ed-menu__icon" aria-hidden="true"><Printer :size="16" :stroke-width="1.7" /></span>
+                  <span class="ed-menu__text">
+                    <span class="ed-menu__title">PDF</span>
+                    <span class="ed-menu__sub">.pdf · 可选中复制的文本 PDF（宋体 + Times New Roman）</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="ed-menu__item"
+                  role="menuitem"
+                  aria-label="导出 LaTeX"
+                  @click="downloadExport('tex')"
+                >
+                  <span class="ed-menu__icon" aria-hidden="true"><FileCode2 :size="16" :stroke-width="1.7" /></span>
+                  <span class="ed-menu__text">
+                    <span class="ed-menu__title">LaTeX</span>
+                    <span class="ed-menu__sub">.tex · 完整 LaTeX 源码，可直接排版</span>
                   </span>
                 </button>
                 <button
@@ -838,7 +1244,21 @@ onBeforeUnmount(() => {
                   <span class="ed-menu__icon" aria-hidden="true"><AlignLeft :size="16" :stroke-width="1.7" /></span>
                   <span class="ed-menu__text">
                     <span class="ed-menu__title">纯文本</span>
-                    <span class="ed-menu__sub">.txt · 去除 Markdown 标记</span>
+                    <span class="ed-menu__sub">.txt · 去除 LaTeX 标记</span>
+                  </span>
+                </button>
+                <button
+                  v-if="doc.content_md"
+                  type="button"
+                  class="ed-menu__item"
+                  role="menuitem"
+                  aria-label="导出 Markdown"
+                  @click="downloadExport('md')"
+                >
+                  <span class="ed-menu__icon" aria-hidden="true"><FileText :size="16" :stroke-width="1.7" /></span>
+                  <span class="ed-menu__text">
+                    <span class="ed-menu__title">Markdown</span>
+                    <span class="ed-menu__sub">.md · 旧版 Markdown 文档的原始正文</span>
                   </span>
                 </button>
               </div>
@@ -914,15 +1334,27 @@ onBeforeUnmount(() => {
             <DocumentEditor
               v-if="doc"
               ref="editorRef"
-              placeholder="从第一句话开始，写下你的想法……"
+              placeholder="从第一句话开始，用 LaTeX 写作……（如 \section{引言}）"
               aria-label="文档正文"
+              :references="references"
+              :citation-style="citationStyle"
               @change="onEditorChange"
               @selection-change="onSelectionChange"
             />
           </div>
+          <NuxtLink to="/app/latex" class="ed-guide">
+            <span class="ed-guide__icon" aria-hidden="true">
+              <BookOpen :size="17" :stroke-width="1.8" />
+            </span>
+            <span class="ed-guide__text">
+              <span class="ed-guide__title">LaTeX 语法提示与教程</span>
+              <span class="ed-guide__sub">章节、公式、列表、表格与交叉引用的写法示例，附补全快捷键与命令速查</span>
+            </span>
+            <ArrowUpRight class="ed-guide__arrow" :size="16" :stroke-width="1.9" aria-hidden="true" />
+          </NuxtLink>
           <p class="ed-footnote">
             <Check :size="12" :stroke-width="2" aria-hidden="true" />
-            正文修改会自动保存并保留版本；关闭页面前请确认状态为「已保存」。
+            正文以 LaTeX 保存并自动保留版本；输入 \ 或 \begin{ 可唤出命令与环境补全，输入 \cite{ 可补全文献库引用键（Ctrl+Space 手动触发），Shift+Alt+F 可整理缩进与空行；预览与导出自动生成参考文献表。
           </p>
         </section>
 
@@ -1235,6 +1667,240 @@ onBeforeUnmount(() => {
   height: 32px;
 }
 
+/* Typography panel */
+.ed-typo {
+  position: relative;
+}
+
+.ed-typo-btn {
+  height: 32px;
+}
+
+.ed-typo-panel {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 46;
+  width: 286px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  border: 1px solid rgba(34, 32, 27, 0.14);
+  background: var(--surface-raised);
+  box-shadow: 0 2px 4px rgba(34, 32, 27, 0.06), 0 24px 48px -20px rgba(34, 32, 27, 0.38);
+}
+
+.ed-typo-panel__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Citation picker panel */
+.ed-cite-panel {
+  width: 320px;
+}
+
+.ed-cite-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ed-cite-manage {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cinnabar-ink);
+  border-radius: 5px;
+}
+
+.ed-cite-manage:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ed-cite-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.ed-cite-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ed-cite-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 6px;
+  border-radius: 7px;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.ed-cite-item:hover,
+.ed-cite-item:focus-visible {
+  background: var(--surface-sunk);
+}
+
+.ed-cite-item:focus-visible {
+  outline: 2px solid var(--cinnabar);
+  outline-offset: -2px;
+}
+
+.ed-cite-item__key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--cinnabar-ink);
+  overflow-wrap: anywhere;
+}
+
+.ed-cite-item__meta {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-3);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ed-cite-empty {
+  margin: 8px 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+
+.ed-cite-empty a {
+  color: var(--cinnabar-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ed-cite-hint {
+  margin-top: 8px;
+  line-height: 1.55;
+}
+
+.ed-typo-panel__pair {
+  margin: 3px 0 11px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.ed-typo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 11px;
+}
+
+.ed-typo-field__label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.ed-typo-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ed-typo-option {
+  flex: 1 1 0;
+  min-width: 52px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-sunk);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ed-typo-option:hover {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.ed-typo-option.is-active {
+  background: var(--cinnabar-soft);
+  border-color: rgba(185, 74, 47, 0.35);
+  color: var(--cinnabar-ink);
+  font-weight: 650;
+}
+
+.ed-typo-option:focus-visible,
+.ed-typo-reset:focus-visible {
+  outline: 2px solid var(--cinnabar);
+  outline-offset: 1px;
+}
+
+.ed-typo-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 11px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.ed-typo-check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--cinnabar);
+}
+
+.ed-typo-panel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.ed-typo-panel__hint {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.ed-typo-reset {
+  flex: none;
+  padding: 2px 4px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cinnabar-ink);
+}
+
+.ed-typo-reset:hover {
+  background: var(--cinnabar-soft);
+}
+
 /* Export menu */
 .ed-export {
   position: relative;
@@ -1250,7 +1916,7 @@ onBeforeUnmount(() => {
   top: calc(100% + 7px);
   right: 0;
   z-index: 45;
-  width: 262px;
+  width: 278px;
   padding: 6px;
   border-radius: 13px;
   border: 1px solid rgba(34, 32, 27, 0.14);
@@ -1477,6 +2143,69 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(34, 32, 27, 0.035), 0 32px 72px -44px rgba(34, 32, 27, 0.44), 0 0 0 3px rgba(185, 74, 47, 0.05);
 }
 
+.ed-guide {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 12px;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 253, 249, 0.86) 0%, rgba(246, 242, 234, 0.72) 100%);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ed-guide:hover {
+  border-color: rgba(185, 74, 47, 0.32);
+  box-shadow: var(--shadow-sm);
+}
+
+.ed-guide__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid rgba(176, 138, 79, 0.24);
+  background: var(--gold-soft);
+  color: var(--gold-deep);
+}
+
+.ed-guide__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ed-guide__title {
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.ed-guide__sub {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+
+.ed-guide__arrow {
+  flex: none;
+  color: var(--ink-4);
+  transition: color 0.16s ease, transform 0.16s ease;
+}
+
+.ed-guide:hover .ed-guide__arrow {
+  color: var(--cinnabar);
+  transform: translate(1px, -1px);
+}
+
 .ed-footnote {
   display: flex;
   align-items: center;
@@ -1613,6 +2342,7 @@ onBeforeUnmount(() => {
   }
 
   .ed-history-btn,
+  .ed-typo-btn,
   .ed-copilot-btn {
     height: 30px;
     padding: 0 8px;

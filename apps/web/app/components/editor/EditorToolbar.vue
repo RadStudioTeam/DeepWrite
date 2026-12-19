@@ -2,14 +2,16 @@
 import {
   Bold,
   Code,
+  Eye,
+  EyeOff,
   Italic,
   List,
   ListOrdered,
-  Pilcrow,
   Quote,
   Redo2,
   SquareCode,
   Undo2,
+  WandSparkles,
 } from 'lucide-vue-next'
 import type { EditorToolbarCommand, EditorToolbarState } from '~/types/editor'
 
@@ -32,7 +34,7 @@ function run(command: EditorToolbarCommand): void {
 </script>
 
 <template>
-  <div class="ed-toolbar" role="toolbar" aria-label="编辑工具栏" @mousedown.prevent>
+  <div class="ed-toolbar" role="toolbar" aria-label="LaTeX 编辑工具栏" @mousedown.prevent>
     <div class="ed-toolbar__group" role="group" aria-label="历史">
       <button
         type="button"
@@ -60,58 +62,61 @@ function run(command: EditorToolbarCommand): void {
 
     <span class="ed-toolbar__sep" aria-hidden="true" />
 
-    <div class="ed-toolbar__group" role="group" aria-label="段落样式">
+    <div class="ed-toolbar__group" role="group" aria-label="格式化">
       <button
         type="button"
         class="ed-tool"
-        :class="{ 'is-active': state.block === 'paragraph' && state.list === 'none' }"
-        :aria-pressed="state.block === 'paragraph' && state.list === 'none'"
         :disabled="disabled"
-        aria-label="正文"
-        title="正文"
+        aria-label="格式化文档"
+        title="格式化 LaTeX 源码：整理缩进与空行 (Shift+Alt+F)"
         @mousedown.prevent
-        @click="run('paragraph')"
+        @click="run('format')"
       >
-        <Pilcrow :size="16" :stroke-width="1.8" aria-hidden="true" />
+        <WandSparkles :size="16" :stroke-width="1.8" aria-hidden="true" />
       </button>
+    </div>
+
+    <span class="ed-toolbar__sep" aria-hidden="true" />
+
+    <div class="ed-toolbar__group" role="group" aria-label="章节与块">
       <button
         type="button"
-        class="ed-tool"
+        class="ed-tool ed-tool--tex"
         :class="{ 'is-active': state.block === 'h1' }"
         :aria-pressed="state.block === 'h1'"
         :disabled="disabled"
-        aria-label="一级标题"
-        title="一级标题 (H1)"
+        aria-label="一级标题 (\section)"
+        title="一级标题 \section{...}"
         @mousedown.prevent
         @click="run('h1')"
       >
-        <span class="ed-tool__text">H1</span>
+        <span class="ed-tool__text">\section</span>
       </button>
       <button
         type="button"
-        class="ed-tool"
+        class="ed-tool ed-tool--tex"
         :class="{ 'is-active': state.block === 'h2' }"
         :aria-pressed="state.block === 'h2'"
         :disabled="disabled"
-        aria-label="二级标题"
-        title="二级标题 (H2)"
+        aria-label="二级标题 (\subsection)"
+        title="二级标题 \subsection{...}"
         @mousedown.prevent
         @click="run('h2')"
       >
-        <span class="ed-tool__text">H2</span>
+        <span class="ed-tool__text">\subsection</span>
       </button>
       <button
         type="button"
-        class="ed-tool"
+        class="ed-tool ed-tool--tex"
         :class="{ 'is-active': state.block === 'h3' }"
         :aria-pressed="state.block === 'h3'"
         :disabled="disabled"
-        aria-label="三级标题"
-        title="三级标题 (H3)"
+        aria-label="三级标题 (\subsubsection)"
+        title="三级标题 \subsubsection{...}"
         @mousedown.prevent
         @click="run('h3')"
       >
-        <span class="ed-tool__text">H3</span>
+        <span class="ed-tool__text">\subsubsection</span>
       </button>
       <button
         type="button"
@@ -119,8 +124,8 @@ function run(command: EditorToolbarCommand): void {
         :class="{ 'is-active': state.block === 'quote' }"
         :aria-pressed="state.block === 'quote'"
         :disabled="disabled"
-        aria-label="引用"
-        title="引用"
+        aria-label="引用块"
+        title="引用块 \begin{quote}"
         @mousedown.prevent
         @click="run('quote')"
       >
@@ -133,7 +138,7 @@ function run(command: EditorToolbarCommand): void {
         :aria-pressed="state.block === 'code'"
         :disabled="disabled"
         aria-label="代码块"
-        title="代码块"
+        title="代码块 \begin{verbatim}"
         @mousedown.prevent
         @click="run('code-block')"
       >
@@ -151,7 +156,7 @@ function run(command: EditorToolbarCommand): void {
         :aria-pressed="state.bold"
         :disabled="disabled"
         aria-label="加粗"
-        title="加粗 (Ctrl+B)"
+        title="加粗 \textbf{...} (Ctrl+B)"
         @mousedown.prevent
         @click="run('bold')"
       >
@@ -164,7 +169,7 @@ function run(command: EditorToolbarCommand): void {
         :aria-pressed="state.italic"
         :disabled="disabled"
         aria-label="斜体"
-        title="斜体 (Ctrl+I)"
+        title="斜体 \textit{...} (Ctrl+I)"
         @mousedown.prevent
         @click="run('italic')"
       >
@@ -177,7 +182,7 @@ function run(command: EditorToolbarCommand): void {
         :aria-pressed="state.code"
         :disabled="disabled"
         aria-label="行内代码"
-        title="行内代码"
+        title="行内代码 \texttt{...} (Ctrl+E)"
         @mousedown.prevent
         @click="run('code')"
       >
@@ -195,7 +200,7 @@ function run(command: EditorToolbarCommand): void {
         :aria-pressed="state.list === 'bullet'"
         :disabled="disabled"
         aria-label="无序列表"
-        title="无序列表"
+        title="无序列表 \begin{itemize}"
         @mousedown.prevent
         @click="run('bullet')"
       >
@@ -208,13 +213,58 @@ function run(command: EditorToolbarCommand): void {
         :aria-pressed="state.list === 'ordered'"
         :disabled="disabled"
         aria-label="有序列表"
-        title="有序列表"
+        title="有序列表 \begin{enumerate}"
         @mousedown.prevent
         @click="run('ordered')"
       >
         <ListOrdered :size="16" :stroke-width="1.8" aria-hidden="true" />
       </button>
     </div>
+
+    <span class="ed-toolbar__sep" aria-hidden="true" />
+
+    <div class="ed-toolbar__group" role="group" aria-label="数学公式">
+      <button
+        type="button"
+        class="ed-tool ed-tool--tex"
+        :class="{ 'is-active': state.math }"
+        :aria-pressed="state.math"
+        :disabled="disabled"
+        aria-label="行内公式"
+        title="行内公式 $...$ (Ctrl+/)"
+        @mousedown.prevent
+        @click="run('math-inline')"
+      >
+        <span class="ed-tool__text">$x$</span>
+      </button>
+      <button
+        type="button"
+        class="ed-tool ed-tool--tex"
+        :disabled="disabled"
+        aria-label="独立公式"
+        title="独立公式 \[...\] (Ctrl+Shift+M)"
+        @mousedown.prevent
+        @click="run('math-block')"
+      >
+        <span class="ed-tool__text">\[...\]</span>
+      </button>
+    </div>
+
+    <button
+      type="button"
+      class="ed-tool ed-tool--preview"
+      :class="{ 'is-active': state.preview }"
+      :aria-pressed="state.preview"
+      :disabled="disabled"
+      :aria-label="state.preview ? '隐藏实时预览' : '显示实时预览'"
+      :title="state.preview ? '隐藏实时预览' : '显示实时预览'"
+      @mousedown.prevent
+      @click="run('toggle-preview')"
+    >
+      <EyeOff v-if="state.preview" :size="15" :stroke-width="1.8" aria-hidden="true" />
+      <Eye v-else :size="15" :stroke-width="1.8" aria-hidden="true" />
+      <span class="ed-tool__text">预览</span>
+    </button>
   </div>
 </template>
 
@@ -253,7 +303,7 @@ function run(command: EditorToolbarCommand): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 32px;
   height: 32px;
   padding: 0 7px;
@@ -295,6 +345,24 @@ function run(command: EditorToolbarCommand): void {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.01em;
+}
+
+.ed-tool--tex .ed-tool__text {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ed-tool--preview {
+  margin-left: auto;
+  padding: 0 9px;
+}
+
+.ed-tool--preview .ed-tool__text {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
 }
 
 @media (max-width: 768px) {

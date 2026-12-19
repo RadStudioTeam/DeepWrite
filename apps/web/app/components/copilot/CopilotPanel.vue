@@ -2,7 +2,7 @@
 /**
  * DeepWrite writing copilot — the right-hand "写作助手" panel.
  * Owns the compose SSE state machine; inserts accepted drafts through the
- * DocumentEditor's DeepWrite handle (never touches Lexical directly).
+ * DocumentEditor's DeepWrite handle (never touches CodeMirror or LaTeX internals).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component } from 'vue'

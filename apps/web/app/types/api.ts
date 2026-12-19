@@ -222,7 +222,10 @@ export interface Document {
   id: Id
   space_id: Id
   title: string
+  /** Legacy Markdown body (empty for LaTeX-native documents). */
   content_md: string
+  /** Canonical LaTeX source; derived for legacy Markdown documents on read. */
+  content_tex?: string
   content_json?: unknown | null
   word_count: number
   version: number
@@ -244,6 +247,7 @@ export interface DocumentVersionSummary {
 
 export interface DocumentVersion extends DocumentVersionSummary {
   content_md: string
+  content_tex?: string
   content_json?: unknown | null
 }
 

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"deepwrite/api/internal/domain"
+	"deepwrite/api/internal/extract"
 )
 
 // ExcerptRunes is the maximum length of a document excerpt, in runes,
@@ -55,7 +56,21 @@ func PlainText(md string) string {
 // Excerpt returns up to ExcerptRunes runes of the plain-text form of content.
 // A truncated excerpt ends with "…" and still fits within ExcerptRunes runes.
 func Excerpt(content string) string {
-	plain := PlainText(content)
+	return clipExcerpt(PlainText(content))
+}
+
+// DocumentExcerpt picks the plain-text projection that matches the canonical
+// document content: LaTeX when content_tex is present, legacy Markdown
+// otherwise.
+func DocumentExcerpt(contentTex, contentMd string) string {
+	if strings.TrimSpace(contentTex) != "" {
+		return clipExcerpt(extract.StripLatex(contentTex))
+	}
+	return Excerpt(contentMd)
+}
+
+func clipExcerpt(plain string) string {
+	plain = strings.TrimSpace(reSpace.ReplaceAllString(plain, " "))
 	if utf8.RuneCountInString(plain) <= ExcerptRunes {
 		return plain
 	}

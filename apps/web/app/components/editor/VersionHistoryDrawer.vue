@@ -19,6 +19,7 @@ import type { Document, DocumentVersion, DocumentVersionSummary, Id, ListResult 
 import type { DocumentPatch } from '~/types/editor'
 import { formatDateTime, formatWordCount } from '~/utils/format'
 import { markdownToPlainPreview } from '~/utils/editor'
+import { latexToPlainPreview } from '~/utils/latex'
 import { toApiError } from '~/utils/http'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import ErrorState from '~/components/ui/ErrorState.vue'
@@ -114,6 +115,9 @@ let detailSeq = 0
 const previewText = computed(() => {
   const detail = selected.value
   if (!detail) return ''
+  if (detail.content_tex && detail.content_tex.trim()) {
+    return latexToPlainPreview(detail.content_tex).trim() || detail.content_tex.trim()
+  }
   return markdownToPlainPreview(detail.content_md) || (detail.content_md || '').trim()
 })
 
@@ -187,8 +191,8 @@ async function confirmRestore(): Promise<void> {
   restoreError.value = ''
   const body: DocumentPatch = {
     title: (detail.title || '').trim() || '未命名文档',
+    content_tex: detail.content_tex || '',
     content_md: detail.content_md || '',
-    content_json: detail.content_json ?? null,
   }
   try {
     const updated = await api.patch<Document>(

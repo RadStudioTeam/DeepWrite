@@ -122,6 +122,7 @@ func (m *Module) Close(ctx context.Context) error {
 // group. Every route here requires auth (applied by the core server).
 func (m *Module) RegisterRoutes(auth *gin.RouterGroup) {
 	m.registerDocumentRoutes(auth)
+	m.registerReferenceRoutes(auth)
 	m.registerKnowledgeRoutes(auth)
 	m.registerAIRoutes(auth)
 	m.registerConversationRoutes(auth)

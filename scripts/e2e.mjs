@@ -624,24 +624,24 @@ async function doEditor() {
     await page.keyboard.press('Escape').catch(() => {});
   }
 
-  // 导出 → Markdown (real browser download).
+  // 导出 → LaTeX (real browser download).
   try {
     await btn('导出').click();
     const menu = page.locator('[role="menu"][aria-label="选择导出格式"]');
     await menu.waitFor({ state: 'visible', timeout: 8000 });
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 20000 }),
-      menu.locator('[aria-label="导出 Markdown"]').click(),
+      menu.locator('[aria-label="导出 LaTeX"]').click(),
     ]);
     const suggested = download.suggestedFilename();
-    const dest = path.join(opts.out, `e2e-export-${stamp}.md`);
+    const dest = path.join(opts.out, `e2e-export-${stamp}.tex`);
     await download.saveAs(dest);
-    const md = fs.readFileSync(dest, 'utf8');
-    if (/\.md$/.test(suggested) && md.trim().length > 0) {
-      pass(`exported Markdown "${suggested}" (${md.length} chars) → ${path.relative(process.cwd(), dest)}`);
+    const tex = fs.readFileSync(dest, 'utf8');
+    if (/\.tex$/.test(suggested) && tex.trim().length > 0) {
+      pass(`exported LaTeX "${suggested}" (${tex.length} chars) → ${path.relative(process.cwd(), dest)}`);
       session.exportFile = dest;
     } else {
-      fail(`export produced unexpected output: filename=${suggested}, chars=${md.length}`);
+      fail(`export produced unexpected output: filename=${suggested}, chars=${tex.length}`);
     }
   } catch (err) {
     fail(`export failed: ${err.message.split('\n')[0]}`);

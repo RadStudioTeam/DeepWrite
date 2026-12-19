@@ -8,6 +8,35 @@ import (
 	"deepwrite/api/internal/providers"
 )
 
+func TestComposeMessagesReferenceHints(t *testing.T) {
+	msgs := ComposeMessages(ComposeInput{
+		Action:      ActionCustom,
+		Instruction: "写一段",
+		ReferenceHints: []ReferenceHint{
+			{Key: "smith2024", Summary: "John Smith (2024) Attention"},
+			{Key: "lee2023", Summary: strings.Repeat("长", 400)},
+		},
+	}, nil)
+	if len(msgs) != 2 {
+		t.Fatalf("got %d messages", len(msgs))
+	}
+	if !strings.Contains(msgs[0].Content, `\cite{`) {
+		t.Fatalf("system prompt missing cite instruction: %s", msgs[0].Content)
+	}
+	user := msgs[1].Content
+	if !strings.Contains(user, "【可引用文献库】") || !strings.Contains(user, "- smith2024：John Smith (2024) Attention") || !strings.Contains(user, "- lee2023：") {
+		t.Fatalf("user prompt missing reference hints: %s", user)
+	}
+	if utf8.RuneCountInString(user) > MaxComposeTextRunes+maxTotalReferenceRunes+maxTotalSourceRunes+2000 {
+		t.Fatalf("reference block not bounded: %d runes", utf8.RuneCountInString(user))
+	}
+	// Empty library still renders the section with the explicit no-reference marker.
+	empty := ComposeMessages(ComposeInput{Action: ActionCustom, Instruction: "x"}, nil)
+	if !strings.Contains(empty[1].Content, "【可引用文献库】\n（无）") {
+		t.Fatalf("empty reference block missing marker: %s", empty[1].Content)
+	}
+}
+
 func TestNormalizeComposeDefaultsAndValidation(t *testing.T) {
 	defaults := map[string]int{
 		ActionContinue: 800,
@@ -138,10 +167,13 @@ func TestComposeMessagesPromptShape(t *testing.T) {
 		t.Fatalf("unexpected message roles: %+v", msgs)
 	}
 	sys := msgs[0].Content
-	for _, want := range []string{"【模式】compose", "【任务类型】custom", "不得编造", "[n]", "【任务类型】custom"} {
+	for _, want := range []string{"【模式】compose", "【任务类型】custom", "不得编造", "[n]", "【任务类型】custom", "LaTeX", `\section`} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt missing %q", want)
 		}
+	}
+	if strings.Contains(sys, "不要输出 Markdown 代码围栏或多余标题") {
+		t.Errorf("system prompt still contains the pre-LaTeX instruction")
 	}
 	user := msgs[1].Content
 	for _, want := range []string{

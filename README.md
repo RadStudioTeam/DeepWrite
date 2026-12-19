@@ -6,7 +6,7 @@
 
 面向高校教师、研究者与团队的一体化 **AI 写作 · 文献知识库（RAG）· 研究工作台**。
 
-Go 1.27 · Gin · PostgreSQL + pgvector · Redis · MinIO/S3 · Nuxt 4 · Lexical
+Go 1.27 · Gin · PostgreSQL + pgvector · Redis · MinIO/S3 · Nuxt 4 · CodeMirror 6 · KaTeX · LaTeX
 
 </div>
 
@@ -14,7 +14,7 @@ Go 1.27 · Gin · PostgreSQL + pgvector · Redis · MinIO/S3 · Nuxt 4 · Lexica
 
 DeepWrite 把研究工作里最常被割裂的四件事收进一个工作台：**读文献、管知识、做研究、写成稿**。它不是一个套壳聊天框：每段 AI 生成都可以基于你指定的知识库与联网检索结果，附上可点击的来源；每次生成都留下 run、trace、token 与成本记录；每个空间都有独立的配额、审计与成员权限。
 
-本仓库是可直接运行的 **MVP 实现**：Phase 0 工程底座 + Phase 1 核心闭环（认证、空间、写作、RAG 知识库、研究对话、配额与用量、审计）已经落地，并为 Phase 2（工作流/Agent、CSL 文献管理）和 Phase 3（计费、企业能力）预留了清晰的扩展点。没有用假页面冒充未完成的功能——路线图与边界见下文。
+本仓库是可直接运行的 **MVP 实现**：Phase 0 工程底座 + Phase 1 核心闭环（认证、空间、写作、RAG 知识库、研究对话、配额与用量、审计）已经落地；Phase 2 已率先交付**文献库与引用**（BibTeX / CSL-JSON 导入导出、`\cite` 补全、GB/T 7714 / APA / IEEE 参考文献表，接入预览与导出），工作流/Agent 与 DOCX 导出仍为后续阶段，Phase 3（计费、企业能力）预留了清晰的扩展点。没有用假页面冒充未完成的功能——路线图与边界见下文。
 
 ## 界面预览
 
@@ -34,11 +34,12 @@ DeepWrite 把研究工作里最常被割裂的四件事收进一个工作台：*
 ## 已经可以做什么
 
 ### 写作
-- **Lexical 编辑器**封装在独立组件层：标题、加粗、斜体、列表、引用、撤销/重做、Markdown 快捷键；正文以 Markdown 为准，同时保存 Lexical JSON，随时无损恢复。
-- **AI 写作动作**：续写、改写、润色、生成提纲、自定义指令；可结合选中的知识库与联网检索结果。流式输出可随时停止；草稿可插入光标、替换选区、重新生成或放弃。
+- **LaTeX 编辑器**封装在独立组件层：CodeMirror 6 源码编辑（语法高亮、行号、章节/列表/引用/公式工具栏、撤销/重做、快捷键，以及 `\` 触发的命令/片段补全、`\begin{` 触发的环境补全与 `\cite{` 触发的文献键补全，公式环境内自动优先数学命令），右侧 KaTeX 实时预览标题、列表、公式、表格、引用与自动生成的参考文献表（GB/T 7714 / APA / IEEE）；正文以 LaTeX 源码（`content_tex`）保存，旧 Markdown 文档打开时自动转换为可编辑的 LaTeX 视图。
+- **文献库与引用**：按空间管理参考文献（手动新建/编辑/删除、搜索），支持 BibTeX 与 CSL-JSON 导入（同键更新、逐条错误报告）和导出；文档页「引用」面板可切换样式并一键插入 `\cite{键名}`；AI 写作会注入文献库键名，要求只引用真实条目。
+- **AI 写作动作**：续写、改写、润色、生成提纲、自定义指令；可结合选中的知识库与联网检索结果。流式输出可随时停止；草稿可插入光标、替换选区、重新生成或放弃，输出为可直接插入的 LaTeX 片段。
 - **有据可依**：生成时注入编号来源，草稿下方展示引用来源（标题、摘要、链接），可把 `[n]` 引用标记插入正文；演示模式有清晰标识。
-- **写作过程可回溯**：自动保存、版本历史、恢复旧版本、Markdown/TXT 导出；每次 AI 调用记录 run/trace、token、成本与延迟。
-- 侧边 AI 助手与正文解耦：Lexical 的细节不进入业务代码，替换编辑器内核只需改封装层。
+- **写作过程可回溯**：自动保存、版本历史、恢复旧版本、LaTeX/TXT 导出（旧 Markdown 文档保留 .md 导出）；每次 AI 调用记录 run/trace、token、成本与延迟。
+- 侧边 AI 助手与正文解耦：CodeMirror 与 LaTeX 渲染的细节不进入业务代码，替换编辑器内核只需改封装层。
 
 ### 阅读与知识库（RAG）
 - 导入 **PDF、DOCX、Markdown、TXT、HTML、CSV、网页链接、手写笔记**；PDF 仅提取文本层，扫描件会给出明确失败提示（不做 OCR）。
@@ -143,7 +144,7 @@ flowchart LR
 
 | 层 | 选型 | 说明 |
 | --- | --- | --- |
-| Web | Nuxt 4.7（SPA）、Vue 3.5、TypeScript、Lexical 0.54、lucide-vue-next | 打包为静态 SPA；nforce nginx 反向代理 `/api`；Noto Serif/Sans SC 本地字体 |
+| Web | Nuxt 4.7（SPA）、Vue 3.5、TypeScript、CodeMirror 6、KaTeX、lucide-vue-next | 打包为静态 SPA；nginx 反向代理 `/api`；Noto Serif/Sans SC 本地字体 |
 | API | Go 1.27、Gin 1.12、pgx v5、go-redis v9、MinIO Go SDK、JWT v5 | 单一可部署二进制；模块化单体；Prometheus 默认注册表 |
 | 数据库 | PostgreSQL 16/17 + pgvector（compose 使用 `pgvector/pgvector:pg17`） | 业务表 + 向量；嵌入列不固定维度，按 `vector_dims` 过滤 |
 | 缓存 | Redis 7（或内存，开发） | OTP、限流、并发槽、查询嵌入缓存、RAG 缓存 |
@@ -190,7 +191,7 @@ AGENTS.md                  工程规范（人类与 coding agent 必读）
 | 后端主要覆盖 | auth（OTP/HMAC/限流/单次消费/刷新轮换/会话绑定/RBAC）、HTTP 中间件/CORS/Origin/审计、文档版本与 409、Postgres 迁移/事务/乐观锁/pgvector 检索/用量时区、知识库导入（txt/md/html/docx/pdf/GB18030）、SSE 生成与取消、配额/并发/限流、Provider 适配器（OpenAI/Anthropic/embed/search）与熔断重试、SSRF 抓取拦截、队列恢复、存储安全 |
 | API 冒烟（`scripts/smoke.sh`，OTP→文档→AI SSE→知识库→检索→对话→用量→审计→登出） | **48/48 通过**（内存存储与 Postgres 模式各跑通一次；登出后旧 access token 立即 401） |
 | 浏览器深度 E2E（`scripts/e2e.mjs`，真实 UI + 真实 API + 演示模型） | **34/34 通过**，0 console error / 0 page error / 0 failed request：登录、文档创建与自动保存、AI 续写并插入、版本历史与恢复、导出、知识库创建、笔记与文件导入、检索、研究对话流式回答与引用、重命名、刷新/深链恢复、团队空间创建/重命名/邀请成员、登出 |
-| 浏览器单元测试（Vitest） | **19/19 通过**（格式化、编辑器请求构造/校验/字数、上传/URL/表单校验、标题/引用渲染辅助） |
+| 浏览器单元测试（Vitest） | **39/39 通过**（格式化、编辑器请求构造/校验/字数、LaTeX 投影与预览渲染/工具栏编辑/命令与环境补全、上传/URL/表单校验、标题/引用渲染辅助） |
 | 前端构建 | `npm run typecheck` 0 errors；`npm run generate` 生成 10 条路由静态输出（含 198 个本地字体分片，约 12 MB） |
 | 视觉验收 | 16 张干净截图（1440×1000 与 390×844）由真实实例捕获，见上；页面无横向溢出 |
 | 部署产物 | 本构建沙箱没有 Docker daemon，未在本地拉起；已由 GitHub Actions CI 实际验证：API 竞态测试 + 冒烟、Web 类型检查/单测/构建、Docker 镜像构建，以及 **Docker Compose 全栈 + nginx 入口的端到端冒烟** 全部通过（见 [Actions](https://github.com/RadStudioTeam/DeepWrite/actions)）。本地可运行 `make docker-up` 复现 |
@@ -223,13 +224,12 @@ node scripts/e2e.mjs --steps login,shell,knowledge,research,editor,settings,logo
 | --- | --- | --- |
 | Phase 0 工程底座 | Monorepo、AGENTS.md、配置加载与强校验、Auth（OTP + JWT + 刷新轮换）、邮件驱动、Provider 接口、CI/Docker/文档 | ✅ 已完成 |
 | Phase 1 MVP 闭环 | 编辑器 + AI 改写/续写/润色/提纲、知识库导入→分块→嵌入→检索→引用、研究对话、成本/用量、缓存、联网搜索（Search API + 安全 URL Fetch）、团队空间与配额 | ✅ 已完成（详见下方未包含项） |
-| Phase 2 工作流/Agent | 节点编排（检索/生成/改写/总结/引用/导出）、工具注册与权限、运行可追溯、上下文/RAG 缓存增强、CSL 参考文献管理与 APA/IEEE/GB/T 导出、DOCX/PDF 导出 | 🧭 下一步（原语已就绪：runs/trace、providers tools/json_schema 字段、RouteRegistrar、队列端口） |
+| Phase 2 工作流/Agent | 节点编排（检索/生成/改写/总结/引用/导出）、工具注册与权限、运行可追溯、上下文/RAG 缓存增强、CSL 参考文献管理与 APA/IEEE/GB/T 导出、DOCX/PDF 导出 | 🚧 进行中：文献库、BibTeX/CSL-JSON 导入导出、GB/T 7714 / APA / IEEE 引用与 HTML/PDF/TeX 参考文献表已落地；工作流/Agent 与 DOCX 导出待后续（原语已就绪：runs/trace、providers tools/json_schema 字段、RouteRegistrar、队列端口） |
 | Phase 3 商业化 | 付费套餐、订单/发票、SSO、企业审计/合规导出、插件市场、BYOK 密钥托管 | 🗺️ 已设计未实现 |
 
 ### MVP 明确未包含（不伪装成已完成）
 - 工作流画布/Agent Builder（无空壳入口；Phase 2 设计见 DECISIONS）。
-- CSL 引用格式化与文献库管理（当前是来源编号引用 `[n]` + 来源卡片）。
-- DOCX/PDF 导出（当前是 Markdown/TXT 导出）。
+- DOCX 导出（当前是 LaTeX/TXT 导出与浏览器端文本型 PDF/HTML 导出，旧 Markdown 文档保留 Markdown 导出）；完整 CSL 样式引擎（当前内置 GB/T 7714、APA、IEEE 三种常用样式，RAG 来源仍使用编号引用 `[n]` + 来源卡片）。
 - 真实支付、套餐购买、发票（当前是配额 + 成本台账）。
 - 每空间模型路由与 BYOK（当前是部署级 provider 选择；密钥只来自环境变量）。
 - OCR（扫描版 PDF 明确报错）、通用网页爬虫、多副本共享任务队列。

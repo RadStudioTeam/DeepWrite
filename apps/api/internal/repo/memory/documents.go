@@ -133,7 +133,8 @@ func (s *Store) ListDocuments(ctx context.Context, spaceID, q string, limit, off
 		}
 		if needle != "" &&
 			!strings.Contains(strings.ToLower(d.Title), needle) &&
-			!strings.Contains(strings.ToLower(d.ContentMD), needle) {
+			!strings.Contains(strings.ToLower(d.ContentMD), needle) &&
+			!strings.Contains(strings.ToLower(d.ContentTex), needle) {
 			continue
 		}
 		matched = append(matched, d)
@@ -157,7 +158,7 @@ func documentSummary(d *domain.Document) domain.DocumentSummary {
 	return domain.DocumentSummary{
 		ID:        d.ID,
 		Title:     d.Title,
-		Excerpt:   rutil.Excerpt(d.ContentMD),
+		Excerpt:   rutil.DocumentExcerpt(d.ContentTex, d.ContentMD),
 		WordCount: d.WordCount,
 		Version:   d.Version,
 		CreatedBy: d.CreatedBy,
@@ -267,6 +268,7 @@ func (s *Store) UpdateDocument(ctx context.Context, doc *domain.Document, versio
 	updated := *existing
 	updated.Title = doc.Title
 	updated.ContentMD = doc.ContentMD
+	updated.ContentTex = doc.ContentTex
 	updated.ContentJSON = contentJSON
 	updated.WordCount = doc.WordCount
 	updated.Version = doc.Version

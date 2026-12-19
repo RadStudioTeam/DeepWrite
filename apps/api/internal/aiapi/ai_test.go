@@ -234,7 +234,7 @@ func TestComposeSSEWithRAG(t *testing.T) {
 	if strings.Contains(string(auditJSON), "注意力机制的核心思想") {
 		t.Fatalf("audit metadata leaked the instruction/prompt: %s", auditJSON)
 	}
-	for _, forbidden := range []string{"prompt", "instruction", "text", "content_md"} {
+	for _, forbidden := range []string{"prompt", "instruction", "text", "content_md", "content_tex"} {
 		if _, ok := composeAudit.Metadata[forbidden]; ok {
 			t.Fatalf("audit metadata has forbidden field %q: %+v", forbidden, composeAudit.Metadata)
 		}

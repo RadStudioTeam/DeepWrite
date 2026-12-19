@@ -243,6 +243,119 @@ func (s *conflictStore) UpdateDocument(ctx context.Context, doc *domain.Document
 	return s.Store.UpdateDocument(ctx, doc, version)
 }
 
+func TestDocumentLatexContentAndExport(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Create a LaTeX-native document: content_tex is canonical and word count
+	// comes from the LaTeX plain projection.
+	tex1 := `\section{引言}` + "\n" + `本文提出\textbf{新方法}，准确率为 95\%。`
+	w := env.request(http.MethodPost, "/api/v1/documents", map[string]any{
+		"title":       "LaTeX 论文",
+		"content_tex": tex1,
+	})
+	env.expectStatus(w, http.StatusCreated)
+	var doc domain.Document
+	env.data(w, &doc)
+	if doc.ContentTex != tex1 || doc.ContentMD != "" {
+		t.Fatalf("unexpected LaTeX create: %+v", doc)
+	}
+	// WordCount counts Han chars and Latin/number runs: 引言(2)+本文提出(4)+新方法(3)+准确率为(4)+95(1)=14.
+	if doc.WordCount != 14 {
+		t.Fatalf("word_count = %d, want 14", doc.WordCount)
+	}
+
+	// PATCH content_tex creates version 2 with the snapshot carrying content_tex.
+	tex2 := `\section{方法}` + "\n" + `实验设置如下。`
+	w = env.request(http.MethodPatch, "/api/v1/documents/"+doc.ID, map[string]any{
+		"content_tex":   tex2,
+		"version_label": "LaTeX 二稿",
+	})
+	env.expectStatus(w, http.StatusOK)
+	var v2 domain.Document
+	env.data(w, &v2)
+	if v2.Version != 2 || v2.ContentTex != tex2 || v2.ContentMD != "" || v2.WordCount != 8 { // 方法(2)+实验设置如下(6)
+		t.Fatalf("unexpected LaTeX patch: %+v", v2)
+	}
+	w = env.request(http.MethodGet, "/api/v1/documents/"+doc.ID+"/versions/1", nil)
+	env.expectStatus(w, http.StatusOK)
+	var ver1 domain.DocumentVersion
+	env.data(w, &ver1)
+	if ver1.ContentTex != tex1 || ver1.ContentMD != "" {
+		t.Fatalf("version 1 snapshot = %+v", ver1)
+	}
+
+	// Export tex returns the LaTeX source with .tex headers.
+	w = env.request(http.MethodGet, "/api/v1/documents/"+doc.ID+"/export?format=tex", nil)
+	env.expectStatus(w, http.StatusOK)
+	if w.Body.String() != tex2 {
+		t.Fatalf("tex export body = %q", w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/x-tex") {
+		t.Fatalf("tex export content-type = %q", ct)
+	}
+	if cd := w.Header().Get("Content-Disposition"); !strings.Contains(cd, ".tex") {
+		t.Fatalf("tex export disposition = %q", cd)
+	}
+	// Export txt strips LaTeX markup.
+	w = env.request(http.MethodGet, "/api/v1/documents/"+doc.ID+"/export?format=txt", nil)
+	env.expectStatus(w, http.StatusOK)
+	if body := w.Body.String(); strings.Contains(body, `\section`) || !strings.Contains(body, "方法") || !strings.Contains(body, "实验设置如下") {
+		t.Fatalf("txt export body = %q", body)
+	}
+
+	// Legacy Markdown document: GET derives an editable content_tex view and
+	// export=tex converts it, while md export still returns the Markdown.
+	legacy := env.createDoc("旧版文档", "# 标题\n\n旧的**正文**。")
+	w = env.request(http.MethodGet, "/api/v1/documents/"+legacy.ID, nil)
+	env.expectStatus(w, http.StatusOK)
+	var gotLegacy domain.Document
+	env.data(w, &gotLegacy)
+	if gotLegacy.ContentMD != "# 标题\n\n旧的**正文**。" || !strings.Contains(gotLegacy.ContentTex, `\section{标题}`) || !strings.Contains(gotLegacy.ContentTex, `\textbf{正文}`) {
+		t.Fatalf("legacy derived view: md=%q tex=%q", gotLegacy.ContentMD, gotLegacy.ContentTex)
+	}
+	w = env.request(http.MethodGet, "/api/v1/documents/"+legacy.ID+"/export?format=tex", nil)
+	env.expectStatus(w, http.StatusOK)
+	if body := w.Body.String(); !strings.Contains(body, `\section{标题}`) || !strings.Contains(body, `\textbf{正文}`) {
+		t.Fatalf("legacy tex export body = %q", body)
+	}
+	w = env.request(http.MethodGet, "/api/v1/documents/"+legacy.ID+"/export?format=md", nil)
+	env.expectStatus(w, http.StatusOK)
+	if w.Body.String() != "# 标题\n\n旧的**正文**。" {
+		t.Fatalf("legacy md export body = %q", w.Body.String())
+	}
+
+	// Saving LaTeX content on a legacy document persists content_tex and drops
+	// the stale Markdown projection.
+	w = env.request(http.MethodPatch, "/api/v1/documents/"+legacy.ID, map[string]any{
+		"content_tex": `\section{新标题}` + "\n" + `新的正文。`,
+	})
+	env.expectStatus(w, http.StatusOK)
+	var migrated domain.Document
+	env.data(w, &migrated)
+	if migrated.ContentMD != "" || !strings.Contains(migrated.ContentTex, `\section{新标题}`) || migrated.Version != 2 {
+		t.Fatalf("legacy migration result: %+v", migrated)
+	}
+
+	// An older client saving Markdown retires the stored LaTeX source so the
+	// Markdown update stays canonical; the response shows the derived LaTeX view.
+	w = env.request(http.MethodPatch, "/api/v1/documents/"+doc.ID, map[string]any{"content_md": "旧客户端写入"})
+	env.expectStatus(w, http.StatusOK)
+	var mdAgain domain.Document
+	env.data(w, &mdAgain)
+	if mdAgain.ContentMD != "旧客户端写入" || mdAgain.ContentTex != "旧客户端写入" || mdAgain.Version != 3 {
+		t.Fatalf("markdown fallback result: %+v", mdAgain)
+	}
+	w = env.request(http.MethodGet, "/api/v1/documents/"+doc.ID+"/export?format=tex", nil)
+	env.expectStatus(w, http.StatusOK)
+	if w.Body.String() != "旧客户端写入" {
+		t.Fatalf("derived tex export after markdown fallback = %q", w.Body.String())
+	}
+
+	// Oversized content_tex is rejected.
+	w = env.request(http.MethodPost, "/api/v1/documents", map[string]any{"content_tex": strings.Repeat("a", (2<<20)+1)})
+	env.expectStatus(w, http.StatusBadRequest)
+}
+
 func TestDocumentVersionConflict409(t *testing.T) {
 	env := newTestEnv(t)
 	doc := env.createDoc("并发文档", "第一版")

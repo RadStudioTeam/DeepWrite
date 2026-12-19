@@ -4,7 +4,7 @@ This records the choices made while turning the initial product/engineering brie
 
 ## A. Product scope for this iteration
 
-**Decision**: Ship a runnable Phase 0 + Phase 1 slice: OTP auth, spaces & roles, Markdown editor with AI actions, knowledge base ingestion + RAG retrieval, web search (pluggable; mock/SearxNG/Serper), source-grounded research chat, usage/quota ledger, audit logs, runs/tracing, settings/team management, CI/Docker/docs. Workflows/Agents, CSL reference management, DOCX/PDF export and payments stay out of the MVP and are documented as next steps rather than stubbed as fake features.
+**Decision**: Ship a runnable Phase 0 + Phase 1 slice: OTP auth, spaces & roles, LaTeX editor with AI actions, knowledge base ingestion + RAG retrieval, web search (pluggable; mock/SearxNG/Serper), source-grounded research chat, usage/quota ledger, audit logs, runs/tracing, settings/team management, CI/Docker/docs. Workflows/Agents, CSL reference management, DOCX/PDF export and payments stay out of the MVP and are documented as next steps rather than stubbed as fake features.
 
 **Why**: A small, complete loop is more useful than broad scaffolding with dead ends. The requested Phase 0/1 priorities are exactly the parts that need real data and auth to validate. Phase 2 features (workflows) depend on stable runs/provider/trace primitives, which are built now.
 
@@ -56,7 +56,7 @@ This records the choices made while turning the initial product/engineering brie
 
 **Email**: SMTP (Mailpit in dev) and Resend API drivers are implemented behind `mailer.Mailer`; the development `log` driver never pretends mail was delivered. Production validation rejects `OTP_DEV_MODE=true`. The local compose stack intentionally runs in `APP_ENV=development` with OTP dev mode so the code is shown in the login UI; see DEPLOYMENT for the production switch.
 
-## G. Editor: Lexical behind a wrapper; Markdown canonical
+## G. Editor: Lexical behind a wrapper; Markdown canonical (superseded by R)
 
 **Decision**: Use Lexical inside `components/editor` with a DeepWrite-specific imperative API (`getSnapshot`, `getAIContext`, select/insert/replace, citation insert). Persist `content_md` canonically and, optionally, the Lexical JSON state for lossless rehydration. AI insertion is expressed as replace-selection or insert-at-cursor commands, not direct Lexical calls from the copilot.
 
@@ -98,7 +98,7 @@ This records the choices made while turning the initial product/engineering brie
 
 **Decision**: RAG/web citations are numbered source references (`[1]`) with title, excerpt, chunk id/url, injected into prompts and shown in the UI. A full reference manager (CSL-JSON items, APA/IEEE/GB/T 7714 styles, bibliography insertion) is Phase 2.
 
-**Why**: Correct source attribution is essential in this iteration and visible end-to-end. CSL requires a metadata model, style engine and bibliography UI that deserves dedicated design; a half-baked formatter would not serve academic users. The Markdown canonical storage and citation shape leave room for CSL citations as structured references.
+**Why**: Correct source attribution is essential in this iteration and visible end-to-end. CSL requires a metadata model, style engine and bibliography UI that deserves dedicated design; a half-baked formatter would not serve academic users. The LaTeX canonical storage and citation shape leave room for CSL citations as structured references.
 
 ## M. Frontend delivery: static SPA + nginx same-origin
 
@@ -135,10 +135,26 @@ This records the choices made while turning the initial product/engineering brie
 | SearxNG + commercial search; URL fetch | Implemented Search API + SSRF-safe URL fetch; crawler explicitly deferred |
 | Three cache layers | Two retrieval/embedding caches + durable conversation history + auth/limit state; prompt completion cache deferred with rationale |
 | Models: OpenAI/Claude/DeepSeek/Zhipu/Qwen/Volcengine | OpenAI-compatible adapter covers DeepSeek/Qwen/Zhipu/Volcengine; Anthropic native; only OpenAI-compatible embeddings |
-| Editor Lexical | Lexical inside wrapper; Markdown canonical + Lexical JSON; UI talks to wrapper API |
+| Editor | LaTeX source in CodeMirror 6 behind the wrapper + KaTeX live preview; `content_tex` canonical, legacy `content_md` converted on read; UI talks to wrapper API |
 | CSL citations backend | Numbered source markers now; CSL service Phase 2 |
 | Async workers | In-process worker with durable status + startup recovery; distributed queue Phase 2 |
 | Billing plans/invoices | Quotas + usage ledger + cost; payment/plans Phase 3 |
 | Workflows/Agents Phase 2 | Not exposed yet; primitives (runs/traces/tools fields/registrar) ready |
 | Email library SMTP/API | SMTP + Resend + dev log drivers implemented |
 | AGENTS.md | Repository operating manual with boundaries, security red lines, commands and extension guides |
+
+## S. Reference library & `\cite` formatting (Phase 2 citation slice)
+
+**Decision**: Deliver the reference-manager slice of Phase 2 before workflows: a per-space `references` table + CRUD/search/import/export API (`internal/service/references` for pure BibTeX/CSL-JSON parsing and export), `\cite{key}` completion in the editor, and three built-in bibliography styles (GB/T 7714, APA, IEEE) formatted client-side and applied consistently to live preview, HTML/PDF export and a self-contained `thebibliography` block appended to TeX export. AI compose injects up to 60 reference keys and instructs the model to cite only them with `\cite{key}`. The citation style choice is stored per document in the browser (localStorage), not in the document schema.
+
+**Why**: References are the missing link between "AI writing" and an academic authoring tool, and they pair naturally with the LaTeX editor already shipped. Keeping formatting in the frontend avoids a server round-trip on every keystroke and lets preview/export share one pure module; keeping the server API as metadata + BibTeX/CSL-JSON keeps storage neutral. Deferring full CSL processing keeps the first slice shippable and testable.
+
+**Consequence**: Unsupported CSL styles or complex disambiguation aren't covered; `\cite` labels are pragmatic (numeric `[n]` for GB/T/IEEE, author-year for APA). Adding a full CSL engine later can replace the client formatter without changing the stored reference shape or API contract.
+
+## R. Editor: LaTeX source with live preview (supersedes G)
+
+**Decision**: Replace the Lexical rich-text editor with a LaTeX source editor (CodeMirror 6 + legacy `stex` mode) and a live preview pane (browser-side LaTeX subset renderer with KaTeX for math). Persist LaTeX source in `content_tex` (migration `0002`), keep `content_md` for legacy documents and derive an editable LaTeX view on read. Export gains `format=tex`; `md`/`txt` remain for legacy/plain use. AI compose prompts request LaTeX body fragments.
+
+**Why**: The product targets research papers; LaTeX is the format researchers actually use for math, citations and journal submission. A source editor keeps users in control of exact markup, while the preview gives fast feedback without shipping a full TeX distribution. Adding `content_tex` avoids silently reinterpreting existing Markdown bodies.
+
+**Consequence**: Word counts, excerpts and plain export use a LaTeX→plain projection; preview supports a pragmatic subset (sections, paragraphs, lists, quotes, abstract, verbatim, tabular, inline/display math, basic formatting, safe links) and falls back to escaped source for unsupported constructs. PDF/DOCX compilation remains Phase 2. The wrapper API (`getSnapshot`, `getAIContext`, selection/insert commands) is unchanged, so page and copilot logic stay decoupled from the editor engine.
